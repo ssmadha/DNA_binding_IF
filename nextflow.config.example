@@ -23,7 +23,11 @@ params {
     keep_overlapping_domains = false
     identical_only = false
     match_mode = "segment"
-    expression_files = "${projectDir}/expressed_coding_isoforms_with_relative_tpm_threshold_1.tsv"
+    // Built from HPA transcript_rna_tissue.tsv (not downloaded automatically):
+    // code/scripts/make_hpa_expression_table.py -i transcript_rna_tissue.tsv \
+    //     -p reference_data/Homo_sapiens.GRCh38.109.gtf.gz \
+    //     -o reference_data/hpa_transcript_tissue_relative_to_max_protein_coding_TPM.tsv
+    expression_files = "${projectDir}/reference_data/hpa_transcript_tissue_relative_to_max_protein_coding_TPM.tsv"
     // Per domain type: kept = 1 if fully covered, else sigmoid(alpha * (coverage - beta));
     // impact factor = 1 - mean kept. Fitted by code/scripts/fit_asif_sigmoid.py -x.
     asif_dna_binding_alpha = 48.8
