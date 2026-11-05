@@ -1,3 +1,4 @@
+import glob
 import gzip
 import json
 import os
@@ -6,6 +7,7 @@ import re
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.cm import ScalarMappable
 from scipy.stats import pearsonr, gaussian_kde, binomtest, kruskal, mannwhitneyu, chi2_contingency
 from statsmodels.stats.multitest import multipletests
 
@@ -13,8 +15,9 @@ from statsmodels.stats.multitest import multipletests
 plt.ioff()
 
 # Transcript-level ASIF from the TF pipeline run (DNA-binding + PPI domains,
-# fitted per-type sigmoid, HPA expression relative to the gene's top transcript)
-asif_file = "results_tf_dbi_ppi_fitted/hpa_transcript_tissue_relative_to_max_TPM_ASIF.tsv"
+# fitted per-type sigmoid, HPA expression relative to the gene's top
+# protein-coding transcript)
+asif_file = "results_tf_dbi_ppi_fitted/hpa_transcript_tissue_relative_to_max_protein_coding_TPM_ASIF.tsv"
 # Gene names come from the same Ensembl GTF the pipeline uses
 gtf_file = "reference_data/Homo_sapiens.GRCh38.109.gtf.gz"
 
@@ -23,6 +26,10 @@ for subdir in ["corr_graphs_bymotif", "corr_graphs_DBD"] + [
     f"corr_graphs_bymotif/Category{i}" for i in range(1, 7)
 ]:
     os.makedirs(os.path.join(output_dir, subdir), exist_ok=True)
+    # Remove plots from earlier runs, so a motif or gene that is no longer
+    # plotted (or now falls in another category) leaves nothing behind
+    for old_plot in glob.glob(os.path.join(output_dir, subdir, "*.png")):
+        os.remove(old_plot)
 
 # Statistics are printed and also written to this file
 stats_file = open(f"{output_dir}/statistics.txt", "w")
@@ -81,17 +88,27 @@ exp_transcript_df = (
 # Gene-level ASIF: the highest transcript ASIF in each tissue
 asif_df = asif_transcript_df.groupby(level=["Gene ID", "Gene Name"]).max()
 
-# DNA binding lost per transcript: 1 - mean coverage of its DNA-binding
-# domains (NaN for transcripts without one)
-DNA_binding_lost = {}
-for gene_id, transcript_id, coverage_str in zip(
-    pipeline_df["Gene ID"],
-    pipeline_df["Transcript ID"],
-    pipeline_df["dna_binding_coverage"]
-):
-    coverages = json.loads(coverage_str)
-    if coverages:
-        DNA_binding_lost.setdefault(gene_id, {})[transcript_id] = 1 - np.mean(coverages)
+def function_lost(coverage_column):
+    """Per transcript: 1 - mean coverage of its domains of one type.
+
+    Returns dict[gene_id][transcript_id]; transcripts without a domain of
+    that type are left out (NaN downstream).
+    """
+    lost = {}
+    for gene_id, transcript_id, coverage_str in zip(
+        pipeline_df["Gene ID"],
+        pipeline_df["Transcript ID"],
+        pipeline_df[coverage_column]
+    ):
+        coverages = json.loads(coverage_str)
+        if coverages:
+            lost.setdefault(gene_id, {})[transcript_id] = 1 - np.mean(coverages)
+    return lost
+
+
+# DNA binding and PPI lost per transcript
+DNA_binding_lost = function_lost("dna_binding_coverage")
+PPI_lost = function_lost("ppi_coverage")
 
 common_columns = {"breast": "breast_adult",
                   "epididymis": "epididymis_adult",
@@ -338,7 +355,8 @@ for rep_motif, family_members in motif_families.items():
             x_valid,
             y_valid,
             label=f"{family_gene}",
-            color="grey"
+            color="grey",
+            alpha=0.2
         )
 
 plt.xlabel("ASIF")
@@ -429,7 +447,17 @@ contours = plt.contour(
     levels=levels
 )
 
-plt.clabel(contours, inline=True, fontsize=7)
+# Small smooth colour bar over the contour levels' range, inside the
+# (empty) top-right corner of the plot
+ax_cbar = plt.gca().inset_axes([0.6, 0.9, 0.35, 0.03])
+colorbar = plt.colorbar(
+    ScalarMappable(norm=contours.norm, cmap=contours.cmap),
+    cax=ax_cbar,
+    orientation="horizontal"
+)
+colorbar.set_label("Point density", fontsize=8)
+colorbar.ax.xaxis.set_label_position("top")
+colorbar.ax.tick_params(labelsize=7)
 
 plt.xlabel("ASIF")
 plt.ylabel("MARADONER")
@@ -528,6 +556,13 @@ combined_df = pd.DataFrame(rows)
 
 combined_df["DNA_binding_lost"] = combined_df.apply(
     lambda row: DNA_binding_lost
+        .get(row["Gene ID"], {})
+        .get(row["Specific Isoform that has the Max ASIF"], np.nan),
+    axis=1
+)
+
+combined_df["PPI_lost"] = combined_df.apply(
+    lambda row: PPI_lost
         .get(row["Gene ID"], {})
         .get(row["Specific Isoform that has the Max ASIF"], np.nan),
     axis=1
