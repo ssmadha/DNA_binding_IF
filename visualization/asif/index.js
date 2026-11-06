@@ -31,10 +31,25 @@ asif.forEach((d) => {
   });
 });
 
+// Number, or NaN for a blank cell (+'' would give 0, i.e. "no coverage")
+const numberOrNaN = (value) => (value === '' ? NaN : +value);
+const COVERAGE_COLUMNS = ['DBD Domains', 'DBD Coverage', 'PPI Domains', 'PPI Coverage'];
+
 for (const d of asif_melted) {
   d.ASIF = +d.ASIF;
   d.Expression = +d.Expression;
+  // Coverage of the gene's highest-ASIF transcript in this tissue
+  for (const column of COVERAGE_COLUMNS) d[column] = numberOrNaN(d[column]);
 }
+
+// Domain coverage per transcript (mean over its DNA-binding / PPI
+// domains; NaN when it has none): Map transcript ID -> row
+const transcript_coverage = new Map(
+  (await d3.csv('./asif/transcript_coverage.csv')).map((d) => {
+    for (const column of COVERAGE_COLUMNS) d[column] = numberOrNaN(d[column]);
+    return [d.Transcript, d];
+  }),
+);
 
 //asif_melted.sort((a, b) => {
 //  return (
@@ -127,4 +142,5 @@ export {
   hi_union,
   TFLink_Ensembl_ID,
   gene_level_expression,
+  transcript_coverage,
 };

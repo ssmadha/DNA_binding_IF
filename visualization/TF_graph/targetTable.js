@@ -1,5 +1,11 @@
 // Table of the selected TF's targets (TFLink), next to the gene table.
-// d3 is loaded globally by tf_graph.html.
+// Click a heading to sort by it (again to reverse); the sort is kept when
+// another TF is selected. d3 is loaded globally by tf_graph.html.
+
+import { compareBy, headingText, nextSort } from './sortable.js';
+
+// Current sort: most expressed first
+let sortBy = { label: 'Expression (nTPM)', descending: true };
 
 const formatNumber = (value, digits) =>
   value === undefined || value === null || Number.isNaN(value)
@@ -36,12 +42,9 @@ export const targetTable = (
       inGraph: shownIds.has(id),
     };
   });
-  // Most expressed first; targets without HPA data last, by name
-  rows.sort(
-    (a, b) =>
-      (b.nTPM ?? -1) - (a.nTPM ?? -1) ||
-      a.name.localeCompare(b.name),
-  );
+  // A-Z first, so rows that tie in the sorted column stay in name order
+  // (the sort is stable)
+  rows.sort((a, b) => a.name.localeCompare(b.name));
 
   selection
     .selectAll('div.target-table-caption')
@@ -72,42 +75,64 @@ export const targetTable = (
     .join('table')
     .attr('class', 'table table-sm target-table');
 
+  // value: what sorting uses; text: what the cell shows
   const columns = [
-    { label: 'Name', value: (d) => d.name },
-    { label: 'ID', value: (d) => d.id },
-    { label: 'Expression (nTPM)', value: (d) => formatNumber(d.nTPM, 1) },
-    { label: 'ASIF', value: (d) => formatNumber(d.asif, 3) },
-    { label: 'In network graph', value: (d) => (d.inGraph ? 'Yes' : 'No') },
+    { label: 'Name', value: (d) => d.name, text: (d) => d.name },
+    { label: 'ID', value: (d) => d.id, text: (d) => d.id },
+    {
+      label: 'Expression (nTPM)',
+      value: (d) => d.nTPM,
+      text: (d) => formatNumber(d.nTPM, 1),
+    },
+    { label: 'ASIF', value: (d) => d.asif, text: (d) => formatNumber(d.asif, 3) },
+    {
+      label: 'In network graph',
+      value: (d) => (d.inGraph ? 1 : 0), // highest first = Yes first
+      text: (d) => (d.inGraph ? 'Yes' : 'No'),
+    },
   ];
 
-  table
-    .selectAll('thead')
-    .data([null])
-    .join('thead')
-    .selectAll('tr')
-    .data([null])
-    .join('tr')
-    .selectAll('th')
-    .data(columns)
-    .join('th')
-    .text((d) => d.label);
+  const draw = () => {
+    const column = columns.find((c) => c.label === sortBy.label);
+    const sorted = [...rows].sort(compareBy(column, sortBy.descending));
 
-  table
-    .selectAll('tbody')
-    .data([null])
-    .join('tbody')
-    .selectAll('tr')
-    .data(rows, (d) => d.id)
-    .join('tr')
-    .order()
-    // Targets in the network graph: click to select them there
-    .classed('in-graph', (d) => d.inGraph)
-    .attr('title', (d) => (d.inGraph ? `Select ${d.name}` : null))
-    .on('click', (event, d) => {
-      if (d.inGraph) onSelectGene(d.id);
-    })
-    .selectAll('td')
-    .data((row) => columns.map((c) => c.value(row)))
-    .join('td')
-    .text((d) => d);
+    table
+      .selectAll('thead')
+      .data([null])
+      .join('thead')
+      .selectAll('tr')
+      .data([null])
+      .join('tr')
+      .selectAll('th')
+      .data(columns)
+      .join('th')
+      .attr('class', 'sortable')
+      .attr('title', 'Click to sort')
+      .text((d) => headingText(d, sortBy))
+      .on('click', (event, d) => {
+        sortBy = nextSort(d, sortBy, rows);
+        draw();
+      });
+
+    table
+      .selectAll('tbody')
+      .data([null])
+      .join('tbody')
+      .selectAll('tr')
+      .data(sorted, (d) => d.id)
+      .join('tr')
+      .order()
+      // Targets in the network graph: click to select them there
+      .classed('in-graph', (d) => d.inGraph)
+      .attr('title', (d) => (d.inGraph ? `Select ${d.name}` : null))
+      .on('click', (event, d) => {
+        if (d.inGraph) onSelectGene(d.id);
+      })
+      .selectAll('td')
+      .data((row) => columns.map((c) => c.text(row)))
+      .join('td')
+      .text((d) => d);
+  };
+
+  draw();
 };

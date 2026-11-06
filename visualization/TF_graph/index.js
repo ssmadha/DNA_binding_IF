@@ -3,7 +3,7 @@
 import {graph} from './graph.js';
 import {body} from './body.js';
 import {bodyData, organDict} from '../body/index.js';
-import {asif_melted, gene_cluster, hi_union, TFLink_Ensembl_ID, gene_level_expression, loadTranscriptData,} from '../asif/index.js';
+import {asif_melted, gene_cluster, hi_union, TFLink_Ensembl_ID, gene_level_expression, loadTranscriptData, transcript_coverage,} from '../asif/index.js';
 import {parseData, parseEdges, parsePackData,} from './parse.js';
 import {simulate} from './simulate.js';
 import {clusterLegend} from './clusterLegend.js';
@@ -108,6 +108,15 @@ const tissueExpression = (tissue) => {
 // Target graph node size: log scale over HPA nTPM, 1 to 1,000,000 (HPA's
 // highest is ~670,000); below 1 gets the smallest size
 const targetRadiusScale = d3.scaleLog([1, 1e6], [3, 20]).clamp(true);
+
+// Line opacity at a node: its PPI coverage (mean over the PPI domains of
+// its highest-ASIF transcript in this tissue), 0 -> 0.1 (faint, not
+// invisible), 1 -> fully opaque; no PPI domains -> fully opaque
+const LINK_OPACITY_MIN = 0.1;
+const linkOpacity = (node) =>
+  Number.isNaN(node.ppiCoverage) || node.ppiCoverage === undefined
+    ? 1
+    : LINK_OPACITY_MIN + (1 - LINK_OPACITY_MIN) * node.ppiCoverage;
 
 // Gene ID -> ASIF row (TFs only), one Map per tissue, built on first use
 const asifByTissue = new Map();
@@ -466,6 +475,11 @@ export const main = (container, { state, setState }) => {
         nodeFillValue: (d) => d.ASIF,
         nodeStrokeValue: gene_cluster[0],
       });
+      // PPI coverage of each gene's highest-ASIF transcript here (nodes
+      // are in data order); sets the line opacity at that end
+      nodes.forEach((node, i) => {
+        node.ppiCoverage = filteredData[i]['PPI Coverage'];
+      });
       setState((state) => ({
         ...state,
         nodes,
@@ -626,7 +640,7 @@ export const main = (container, { state, setState }) => {
     links,
     packData,
     nodeStrokeWidth: 3,
-    linkStrokeWidth: 1,
+    linkStrokeWidth: 2.5,
     textFontSize: 18,
     transform,
     zoomNameLimit,
@@ -635,6 +649,7 @@ export const main = (container, { state, setState }) => {
     setClickedNode,
     setState,
     selectedIds: (clickedNode ?? []).filter(Boolean).map((d) => d.id),
+    linkOpacity,
   });
 
   const nodeLegendDiv = viewDiv
@@ -722,6 +737,7 @@ export const main = (container, { state, setState }) => {
       data: asif_melted,
       subData: transcript_data,
       tissue: clickedOrgan,
+      coverage: transcript_coverage,
     });
 
     targetTable(targetTableDiv, {

@@ -142,5 +142,17 @@ export const parseEdges = ({
         return null;
       }
     })
-    .filter((d) => d !== null);
+    .filter((d) => d !== null)
+    // One line per interaction: the edge file lists A->B and B->A, and two
+    // overlapping lines would hide each line's end-to-end fade
+    .filter(
+      (
+        (seen) => (d) => {
+          const key = [d.source, d.target].sort().join('|');
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        }
+      )(new Set()),
+    );
 };

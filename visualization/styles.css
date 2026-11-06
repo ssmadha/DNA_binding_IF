@@ -93,29 +93,53 @@ body.tf-graph-page {
   overflow: auto;
 }
 
-/* Targets: the caption stays put and only the table below it scrolls */
+/* Gene table and targets: the gene row / caption stays put and only the
+   list below it (transcripts / targets) scrolls */
+.tf-graph-page .info-container,
 .tf-graph-page .target-table-container {
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
+.tf-graph-page .info-view,
 .tf-graph-page .target-table-caption {
   flex: none;
 }
 
+.tf-graph-page .transcript-scroll,
 .tf-graph-page .target-table-scroll {
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
 }
 
+/* Transcripts sit indented under their gene */
+.tf-graph-page .transcript-scroll {
+  padding-left: 1rem;
+}
+
 .tf-graph-page .targetGraph {
   flex: none;
 }
 
-/* Column headings stay visible while a table scrolls */
-.tf-graph-page .info-view > thead th,
+/* Transcript IDs (and the star on the highest-ASIF one) on one line */
+table.transcript td:first-child {
+  white-space: nowrap;
+}
+
+/* Table headings under the TF graph: click to sort */
+th.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+
+th.sortable:hover {
+  color: var(--bs-link-color);
+}
+
+/* Column headings stay visible while a list scrolls */
+.tf-graph-page table.transcript th,
 .tf-graph-page .target-table th {
   position: sticky;
   top: 0;

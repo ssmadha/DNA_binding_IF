@@ -27,6 +27,7 @@ export const graph = (
     setClickedNode,
     setState,
     selectedIds = [], // IDs of the clicked node(s), marked with a star
+    linkOpacity = () => 1, // node -> opacity of the line ends at that node
   },
 ) => {
   //drag code from https://vizhub.com/curran/a6c068082da148f3b637e7c5b4bfabcb
@@ -98,6 +99,7 @@ export const graph = (
     networkGroup.selectAll('g.nodeGroup').remove();
     networkGroup.selectAll('text.nodes').remove();
     networkGroup.selectAll('path.selected-star').remove();
+    networkGroup.selectAll('defs.link-gradients').remove();
 
     networkGroup.selectAll('path.links').remove();
     return;
@@ -197,7 +199,10 @@ export const graph = (
           (exit) => exit.remove(),
         )
         .attr('stroke-width', nodeStrokeWidth)
-        //.call(dragBehavior)
+        // Drag nodes at every zoom level (this was commented out, so only
+        // the zoomed-in view below could drag). A drag doesn't count as a
+        // click, so it doesn't select the node.
+        .call(dragBehavior)
         .on('mouseover', function (event, d) {
           const [pointerX, pointerY] = d3.pointer(event);
           hmToolTip
@@ -402,78 +407,84 @@ export const graph = (
     .attr('d', 'M0,1 L0,9 L10,5 z')
     .attr('fill', 'context-stroke'); // Path for arrowhead shape
 
-  //thank ChatGPT for the line ends code
+  // Where a line meets each node's edge (thank ChatGPT for the line ends code)
+  const lineEnds = (d) => {
+    const angle = Math.atan2(
+      d.target.y - d.source.y,
+      d.target.x - d.source.x,
+    );
+    return {
+      source: {
+        x: d.source.x + (d.source.r + 1) * Math.cos(angle),
+        y: d.source.y + (d.source.r + 1) * Math.sin(angle),
+      },
+      target: {
+        x: d.target.x - (d.target.r + 1) * Math.cos(angle),
+        y: d.target.y - (d.target.r + 1) * Math.sin(angle),
+      },
+    };
+  };
+  const isLoop = (d) => d.source.id === d.target.id;
+  const linkKey = (d) => `${d.source.id}-${d.target.id}`;
+
+  // Each line fades from one end's opacity to the other's (linkOpacity,
+  // from each gene's PPI coverage), via its own gradient along the line
+  const gradients = networkGroup
+    .selectAll('defs.link-gradients')
+    .data([null])
+    .join('defs')
+    .attr('class', 'link-gradients')
+    .selectAll('linearGradient')
+    .data(links.filter((d) => !isLoop(d)), linkKey)
+    .join((enter) =>
+      enter
+        .append('linearGradient')
+        .attr('gradientUnits', 'userSpaceOnUse')
+        .call((g) => g.append('stop').attr('offset', 0))
+        .call((g) => g.append('stop').attr('offset', 1)),
+    )
+    .attr('id', (d) => `link-gradient-${linkKey(d)}`)
+    .each(function (d) {
+      const ends = lineEnds(d);
+      d3.select(this)
+        .attr('x1', ends.source.x)
+        .attr('y1', ends.source.y)
+        .attr('x2', ends.target.x)
+        .attr('y2', ends.target.y);
+    });
+  gradients
+    .selectAll('stop')
+    .data((d) => [
+      [d.color, linkOpacity(d.source)],
+      [d.color, linkOpacity(d.target)],
+    ])
+    .attr('stop-color', (d) => d[0])
+    .attr('stop-opacity', (d) => d[1]);
+
   networkGroup
     .selectAll('path.links')
     .data(links)
     .join('path')
     .attr('class', 'links')
     .attr('d', (d) => {
-      if (d.source.id !== d.target.id) {
-        const source = {
-          x:
-            d.source.x +
-            (d.source.r + 1) *
-              Math.cos(
-                Math.atan2(
-                  d.target.y - d.source.y,
-                  d.target.x - d.source.x,
-                ),
-              ),
-          y:
-            d.source.y +
-            (d.source.r + 1) *
-              Math.sin(
-                Math.atan2(
-                  d.target.y - d.source.y,
-                  d.target.x - d.source.x,
-                ),
-              ),
-        };
-        const target = {
-          x:
-            d.target.x -
-            (d.target.r + 1) *
-              Math.cos(
-                Math.atan2(
-                  d.target.y - d.source.y,
-                  d.target.x - d.source.x,
-                ),
-              ),
-          y:
-            d.target.y -
-            (d.target.r + 1) *
-              Math.sin(
-                Math.atan2(
-                  d.target.y - d.source.y,
-                  d.target.x - d.source.x,
-                ),
-              ),
-        };
-        const dx = target.x - source.x;
-        const dy = target.y - source.y;
-        const angle = Math.atan2(dy, dx); // Angle of the line segment
-        const controlPoint = {
-          x:
-            source.x +
-            dx / 2 +
-            5 * Math.cos(angle + Math.PI / 2),
-          y:
-            source.y +
-            dy / 2 +
-            5 * Math.sin(angle + Math.PI / 2),
-        }; // Control point 10 units above the line
-        //return `M${source.x},${source.y} Q${controlPoint.x},${controlPoint.y} ${target.x},${target.y}`; // Quadratic Bézier curve path
+      if (!isLoop(d)) {
+        const { source, target } = lineEnds(d);
         return `M${source.x},${source.y} ${target.x},${target.y}`; // straight path
       } else {
-        return `M${d.source.x + d.source.r},${d.source.y} 
-                Q${d.source.x + d.source.r + 15},${d.source.y + 11} , 
-                ${d.source.x + d.source.r + 15},${d.source.y - 3}T 
+        return `M${d.source.x + d.source.r},${d.source.y}
+                Q${d.source.x + d.source.r + 15},${d.source.y + 11} ,
+                ${d.source.x + d.source.r + 15},${d.source.y - 3}T
                 ${d.source.x + d.source.r},${d.source.y}`;
       }
     })
     .attr('fill', 'none')
-    .attr('stroke', (d) => d.color)
+    .attr('stroke', (d) =>
+      isLoop(d) ? d.color : `url(#link-gradient-${linkKey(d)})`,
+    )
+    // Self-loops: one gene, so one opacity
+    .attr('stroke-opacity', (d) =>
+      isLoop(d) ? linkOpacity(d.source) : null,
+    )
     .attr('stroke-width', linkStrokeWidth)
     //.attr('marker-end', 'url(#arrowhead)')
     .attr('opacity', (d) =>
