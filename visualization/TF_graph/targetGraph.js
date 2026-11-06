@@ -38,11 +38,16 @@ export const targetGraph = (
   Array.from(connectedNodeIds).forEach((d) => {
     const existingNode = nodes.find((n) => n.id === d.id);
     const unfoundInfo = geneExpression.get(d.id);
+    // Size every node from HPA expression when it has it, so all nodes
+    // share one scale (main-graph nodes keep their colors)
     const node = existingNode
       ? {
           ...existingNode,
           x: 0,
           y: 0,
+          r: unfoundInfo
+            ? radiusScale(radiusValue(unfoundInfo))
+            : existingNode.r,
         }
       : unfoundInfo ? {
               id: d.id,

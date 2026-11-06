@@ -1,5 +1,16 @@
 //import * as d3 from 'd3';
 
+// Star with points up, right, down and left, centered on 0,0: outer radius
+// at the points, inner radius between them
+const fourPointStar = (outer, inner) => {
+  const points = d3.range(8).map((i) => {
+    const angle = (i * Math.PI) / 4 - Math.PI / 2;
+    const radius = i % 2 ? inner : outer;
+    return [radius * Math.cos(angle), radius * Math.sin(angle)];
+  });
+  return `M${points.join('L')}Z`;
+};
+
 export const graph = (
   selection,
   {
@@ -15,6 +26,7 @@ export const graph = (
     clickedCluster,
     setClickedNode,
     setState,
+    selectedIds = [], // IDs of the clicked node(s), marked with a star
   },
 ) => {
   //drag code from https://vizhub.com/curran/a6c068082da148f3b637e7c5b4bfabcb
@@ -85,6 +97,7 @@ export const graph = (
     // left behind would be reused, circle-less, when an organ is picked again
     networkGroup.selectAll('g.nodeGroup').remove();
     networkGroup.selectAll('text.nodes').remove();
+    networkGroup.selectAll('path.selected-star').remove();
 
     networkGroup.selectAll('path.links').remove();
     return;
@@ -350,6 +363,26 @@ export const graph = (
             .style('opacity', 0);
           hmToolTip.html('');
         });
+
+  // Four-point star behind the selected node: drawn first in the group so
+  // the node (and links) sit on top and only the star's points show
+  networkGroup
+    .selectAll('path.selected-star')
+    .data(
+      nodes.filter((d) => selectedIds.includes(d.id)),
+      (d) => d.id,
+    )
+    .join((enter) =>
+      enter
+        .insert('path', ':first-child')
+        .attr('class', 'selected-star'),
+    )
+    .attr('d', (d) => fourPointStar(d.r + 12, d.r * 0.6))
+    .attr('transform', (d) => `translate(${d.x},${d.y})`)
+    .attr('fill', '#ffc107')
+    .attr('stroke', '#7a5c00')
+    .attr('stroke-width', 1)
+    .attr('pointer-events', 'none');
 
   // Define the arrowhead marker
   networkGroup

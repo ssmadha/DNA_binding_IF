@@ -9,6 +9,7 @@ import {simulate} from './simulate.js';
 import {clusterLegend} from './clusterLegend.js';
 import {nodeLegend} from './nodeLegend.js';
 import {targetGraph} from './targetGraph.js';
+import {targetTable} from './targetTable.js';
 import {infoView} from './infoView.js';
 import {logSlider} from '../asif/logSlider.js';
 
@@ -28,8 +29,25 @@ const VIEW_HEIGHT_DEFAULT = 420;
 const VIEW_HEIGHT_MIN = 360; // the organ list and node legend need this
 const VIEW_HEIGHT_MAX = 1400;
 const VIEW_HEIGHT_KEY = 'tfGraphViewHeight';
+// The row may only grow until the drag bar (HANDLE_SPACE incl. margins) and
+// the bottom section's minimum height (styles.css .clicked-info-container)
+// still fit in the window; any taller and the bar ends up off-screen
+const HANDLE_SPACE = 20;
+const BOTTOM_MIN = 260;
+const maxViewHeight = () => {
+  const view = document.querySelector('div.view-container');
+  if (!view) return VIEW_HEIGHT_MAX;
+  const top = view.getBoundingClientRect().top + window.scrollY;
+  return Math.max(
+    VIEW_HEIGHT_MIN,
+    Math.min(
+      VIEW_HEIGHT_MAX,
+      Math.floor(window.innerHeight - top - HANDLE_SPACE - BOTTOM_MIN),
+    ),
+  );
+};
 const clampViewHeight = (h) =>
-  Math.round(Math.min(VIEW_HEIGHT_MAX, Math.max(VIEW_HEIGHT_MIN, h)));
+  Math.round(Math.min(maxViewHeight(), Math.max(VIEW_HEIGHT_MIN, h)));
 const savedViewHeight = () => {
   try {
     const h = +localStorage.getItem(VIEW_HEIGHT_KEY);
@@ -46,7 +64,7 @@ let dragStart = null;
 const viewResizeDrag = d3
   .drag()
   .on('start', (event) => {
-    dragStart = { y: event.y, height: state.viewHeight };
+    dragStart = { y: event.y, height: clampViewHeight(state.viewHeight) };
   })
   .on('drag', (event) =>
     setState((s) => ({
@@ -87,6 +105,26 @@ const tissueExpression = (tissue) => {
   return expressionByTissue.get(tissue);
 };
 
+// Target graph node size: log scale over HPA nTPM, 1 to 1,000,000 (HPA's
+// highest is ~670,000); below 1 gets the smallest size
+const targetRadiusScale = d3.scaleLog([1, 1e6], [3, 20]).clamp(true);
+
+// Gene ID -> ASIF row (TFs only), one Map per tissue, built on first use
+const asifByTissue = new Map();
+const tissueAsif = (tissue) => {
+  if (!asifByTissue.has(tissue)) {
+    asifByTissue.set(
+      tissue,
+      new Map(
+        asif_melted
+          .filter((d) => d.Tissue === tissue)
+          .map((d) => [d['Gene ID'], d]),
+      ),
+    );
+  }
+  return asifByTissue.get(tissue);
+};
+
 export const main = (container, { state, setState }) => {
 
   let width = state.dimensions?.width;
@@ -120,13 +158,16 @@ export const main = (container, { state, setState }) => {
     filterLimit,
     geneSearch,
     showUnconnected = false,
-    viewHeight,
+    viewHeight: savedHeight,
   } = state;
 
-  if (viewHeight === undefined) {
+  if (savedHeight === undefined) {
     setState((state) => ({ ...state, viewHeight: savedViewHeight() }));
     return;
   }
+  // Drawn height: the chosen one, but no taller than the window allows
+  // (the window may be smaller than when it was chosen)
+  const viewHeight = clampViewHeight(savedHeight);
 
   if (filterLimit === undefined) {
     setState((state) => ({
@@ -593,6 +634,7 @@ export const main = (container, { state, setState }) => {
     clickedCluster,
     setClickedNode,
     setState,
+    selectedIds: (clickedNode ?? []).filter(Boolean).map((d) => d.id),
   });
 
   const nodeLegendDiv = viewDiv
@@ -622,12 +664,12 @@ export const main = (container, { state, setState }) => {
       legendFontSize: 12,
       colorNumber: 100,
       colorPadding: 15,
-      colorHeight: 200,
+      colorHeight: 180,
       colorWidth: 20,
       colorTickNumber: 8,
       legendSpacing: 35,
       sizeNumber: 4,
-      sizeSpacing: 30,
+      sizeSpacing: 28,
       sizePadding: 17,
     });
   }
@@ -639,17 +681,24 @@ export const main = (container, { state, setState }) => {
     .join('div')
     .attr('class', 'flex-row clicked-info-container');
 
-  const targetDiv = clickedInfoDiv
-    .selectAll('div.targetGraph')
-    .data([null])
-    .join('div')
-    .attr('class', 'targetGraph');
-
+  // Left to right: gene/transcript table, targets table, target graph
   const infoDiv = clickedInfoDiv
     .selectAll('div.info-container')
     .data([null])
     .join('div')
     .attr('class', 'info-container');
+
+  const targetTableDiv = clickedInfoDiv
+    .selectAll('div.target-table-container')
+    .data([null])
+    .join('div')
+    .attr('class', 'target-table-container');
+
+  const targetDiv = clickedInfoDiv
+    .selectAll('div.targetGraph')
+    .data([null])
+    .join('div')
+    .attr('class', 'targetGraph');
 
   const heatmapDiv = clickedInfoDiv
     .selectAll('div.heatmap-container')
@@ -665,7 +714,7 @@ export const main = (container, { state, setState }) => {
       geneExpression: tissueExpression(clickedOrgan),
       textValue: (d) => d["Gene name"],
       radiusValue: (d) => d.nTPM,
-      radiusScale: d3.scaleLinear([0,500], [3,20]),
+      radiusScale: targetRadiusScale,
     });
 
     infoView(infoDiv, {
@@ -673,6 +722,16 @@ export const main = (container, { state, setState }) => {
       data: asif_melted,
       subData: transcript_data,
       tissue: clickedOrgan,
+    });
+
+    targetTable(targetTableDiv, {
+      tf: clickedNode[0],
+      links: targetLinks,
+      geneExpression: tissueExpression(clickedOrgan),
+      asifByGene: tissueAsif(clickedOrgan),
+      shownIds: new Set(filteredNodes.map((d) => d.id)),
+      onSelectGene: (id) =>
+        setClickedNode(filteredNodes.find((d) => d.id === id)),
     });
   }
 };
@@ -689,4 +748,13 @@ const setState = (updater) => {
 main(container, {
   state,
   setState
+});
+
+// Redraw when the window height changes, so the graph row shrinks if the
+// drag bar would otherwise end up off-screen (keeps the layout)
+let lastWindowHeight = window.innerHeight;
+window.addEventListener('resize', () => {
+  if (window.innerHeight === lastWindowHeight) return;
+  lastWindowHeight = window.innerHeight;
+  setState((s) => ({ ...s, keepData: true, freezeSim: true }));
 });

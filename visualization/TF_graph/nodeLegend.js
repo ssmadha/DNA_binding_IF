@@ -95,7 +95,15 @@ export const nodeLegend = (
     .attr('font-size', legendLabelFontSize)
     .text(sizeLabel);
 
-  const sizeTicks = sizeScale.ticks(sizeNumber);
+  // Log scale: one tick per power of 10 in the domain (at most sizeNumber,
+  // the largest ones); d3's log ticks would list 1, 2, 3, ... 9 too. A
+  // power just under the lowest value (e.g. 1 when the lowest is 1.02) is
+  // kept; it gets the smallest size, like those values.
+  const [lo, hi] = sizeScale.domain();
+  const sizeTicks = d3
+    .range(Math.ceil(Math.log10(lo / 1.5)), Math.floor(Math.log10(hi)) + 1)
+    .map((p) => +(10 ** p).toPrecision(1))
+    .slice(-sizeNumber);
 
   sizeGroup
     .selectAll('g.size-ticks')
@@ -124,7 +132,7 @@ export const nodeLegend = (
 
       selection
         .select('text')
-        .text((d) => d)
+        .text(d3.format('~g'))
         .attr('x', sizePadding)
         .attr('y', 0)
         .attr('dominant-baseline', 'middle')

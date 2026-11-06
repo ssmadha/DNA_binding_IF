@@ -13,10 +13,13 @@ export const parseData = ({
   nodeFillValue,
   nodeStrokeValue,
 }) => {
-  const radiusScale = d3.scaleLinear(
-    d3.extent(data, radiusValue),
-    radiusExtent,
-  );
+  // Log scale for node size. Values below the lowest one (or 0.1, so a
+  // limit of "none" with zero expression still works) get the smallest size.
+  const [minValue, maxValue] = d3.extent(data, radiusValue);
+  const radiusLow = Math.max(minValue ?? 0.1, 0.1);
+  const radiusScale = d3
+    .scaleLog([radiusLow, Math.max(maxValue ?? 1, radiusLow * 10)], radiusExtent)
+    .clamp(true);
 
   const colorFillScale = d3.scaleSequential(
     [0, d3.max(data, nodeFillValue)],
@@ -51,7 +54,7 @@ export const parseData = ({
           (yRanks[i] / data.length) * (simMaxY - simMinY) +
           simMinY,
         text: text(d),
-        r: radiusScale(radiusValue(d)),
+        r: radiusScale(Math.max(radiusValue(d), radiusLow)),
         fill: colorFillScale(nodeFillValue(d)),
         stroke: colorStrokeScale(nodeStrokeValue[id(d)]),
         cluster: nodeStrokeValue[id(d)],

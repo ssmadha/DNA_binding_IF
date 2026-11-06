@@ -99,22 +99,25 @@ export const body = (
     setHoveredOrgan,
   });
 
-  // Fit the figure into the box right of the organ list, centered.
-  // getBBox() ignores an element's own transform, so these are the
-  // figure's unscaled size and the legend's untranslated extent.
+  // Fit the figure into the box right of the organ list, centered
+  // sideways and top-aligned with the list (so it stays beside the list
+  // when the row is made taller). getBBox() ignores an element's own
+  // transform, so these are the figure's unscaled size and the legend's
+  // untranslated extent.
   const legendBox = selection.select('g.legend').node().getBBox();
   const left = legendX + legendBox.x + legendBox.width + figureGap;
+  const top = Math.max(legendY + legendBox.y, 0);
   const box = figure.node().getBBox();
   const pad = 5;
   const availWidth = width - left - pad;
-  const availHeight = height - 2 * pad;
+  const availHeight = height - top - pad;
   if (box.width > 0 && availWidth > 0) {
     const scale = Math.min(
       availWidth / box.width,
       availHeight / box.height,
     );
     const x = left + (availWidth - box.width * scale) / 2 - box.x * scale;
-    const y = pad + (availHeight - box.height * scale) / 2 - box.y * scale;
+    const y = top - box.y * scale;
     figure.attr('transform', `translate(${x},${y}) scale(${scale})`);
   }
 };

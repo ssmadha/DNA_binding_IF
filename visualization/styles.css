@@ -41,6 +41,13 @@
     linear-gradient(#adb5bd, #adb5bd) center / 40px 2px no-repeat;
   cursor: ns-resize;
   touch-action: none;
+  flex: none; /* never squeezed away when the window is short */
+}
+
+/* The top rows keep their size; only the bottom section flexes */
+.tf-graph-page .menus-container,
+.tf-graph-page .view-container {
+  flex: none;
 }
 
 .view-resize-handle:hover {
@@ -49,6 +56,92 @@
 
 .info-container {
   overflow: auto;
+}
+
+/* TF graph page: the page fills the window and the section under the
+   graph (target graph + info table) scrolls inside its own box. It keeps
+   at least 250 px; if the graph row is dragged taller than that allows,
+   the page scrolls as before. */
+body.tf-graph-page {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.tf-graph-page #viz {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+  overflow: visible;
+}
+
+/* Gene table | targets table | target graph, side by side; each table
+   scrolls on its own */
+.tf-graph-page .clicked-info-container {
+  flex: 1 1 0;
+  min-height: 260px;
+  display: flex;
+  gap: 1rem;
+  padding: 0 10px;
+  overflow: hidden;
+}
+
+.tf-graph-page .info-container,
+.tf-graph-page .target-table-container {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: auto;
+}
+
+/* Targets: the caption stays put and only the table below it scrolls */
+.tf-graph-page .target-table-container {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.tf-graph-page .target-table-caption {
+  flex: none;
+}
+
+.tf-graph-page .target-table-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.tf-graph-page .targetGraph {
+  flex: none;
+}
+
+/* Column headings stay visible while a table scrolls */
+.tf-graph-page .info-view > thead th,
+.tf-graph-page .target-table th {
+  position: sticky;
+  top: 0;
+  background: #ffffff;
+}
+
+/* Targets that are in the network graph: click to select them */
+.target-table tr.in-graph {
+  cursor: pointer;
+}
+
+.target-table tr.in-graph td:first-child {
+  color: var(--bs-link-color);
+}
+
+.target-table tr.in-graph:hover td {
+  --bs-table-bg-state: #e9ecef; /* Bootstrap's table cell shading */
+}
+
+.target-table tr.in-graph:hover td:first-child {
+  text-decoration: underline;
+}
+
+.target-table-caption {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
 }
 
 /* ---- Site navigation (bar at the top of each visualization page) ---- */
