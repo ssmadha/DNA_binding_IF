@@ -8,7 +8,13 @@ Writes, in the same layouts the pages already read:
 - ASIF_melted.csv: Gene ID, Gene Name, Tissue, ASIF, Expression, where
   Expression = the gene's TPM in that tissue summed over its transcripts
   in the ASIF table (each transcript's mean TPM over the tissue's HPA
-  samples).
+  samples); then Top Transcript (the gene's highest-ASIF transcript in
+  that tissue, ties broken by TPM) and its DBD Coverage, DBD Domains, PPI
+  Coverage, PPI Domains (see transcript_coverage.csv).
+- transcript_coverage.csv: Gene, Transcript, DBD Domains, DBD Coverage,
+  PPI Domains, PPI Coverage. Coverage = mean over the transcript's
+  DNA-binding / PPI domains of each domain's covered fraction (blank when
+  it has none).
 - gene_clusters.csv / tissue_clusters.csv: one header row of gene IDs /
   tissues in cluster order and one row of 0-based cluster numbers
   (cluster 0 has the highest mean ASIF). k-means on gene-level ASIF, k
@@ -20,6 +26,7 @@ Writes, in the same layouts the pages already read:
 Run from the repo root.
 """
 import argparse
+import ast
 import gzip
 import os
 import re
@@ -49,6 +56,12 @@ def gene_names(gtf_file):
                 if name:
                     names[gene_id] = name.group(1)
     return names
+
+
+def mean_coverage(coverages):
+    """Mean of a coverage list written as text ('[1.0, 0.5]'); NaN if empty."""
+    values = ast.literal_eval(coverages) if isinstance(coverages, str) else []
+    return float(np.mean(values)) if values else np.nan
 
 
 def elbow_kmeans(values, k_values, name):
@@ -153,6 +166,28 @@ if __name__ == "__main__":
     )
     melted["Expression"] = [gene_tpm.at[g, t] for g, t in zip(melted["Gene ID"], melted["Tissue"])]
     melted.insert(1, "Gene Name", melted["Gene ID"].map(lambda g: names.get(g, g)))
+
+    # Domain coverage per transcript (mean over its DBD / PPI domains)
+    coverage = pd.DataFrame({
+        "DBD Domains": table["n_dna_binding_domains"].to_numpy(),
+        "DBD Coverage": table["dna_binding_coverage"].map(mean_coverage).round(4).to_numpy(),
+        "PPI Domains": table["n_ppi_domains"].to_numpy(),
+        "PPI Coverage": table["ppi_coverage"].map(mean_coverage).round(4).to_numpy(),
+    }, index=transcript_asif.index)
+    coverage.rename_axis(["Gene", "Transcript"]).reset_index().to_csv(
+        os.path.join(args.outdir, "transcript_coverage.csv"), index=False)
+
+    # Each gene's highest-ASIF transcript per tissue (ties: higher TPM)
+    top = {}
+    for tissue in tissues:
+        ranked = pd.DataFrame({"asif": transcript_asif[tissue], "tpm": transcript_tpm[tissue]})
+        ranked = ranked.sort_values(["asif", "tpm"], ascending=False, kind="mergesort")
+        first = ranked.reset_index().drop_duplicates("gene_id")
+        top[tissue] = dict(zip(first["gene_id"], first["transcript_id"]))
+    melted["Top Transcript"] = [top[t][g] for g, t in zip(melted["Gene ID"], melted["Tissue"])]
+    top_coverage = coverage.droplevel("gene_id").loc[melted["Top Transcript"]]
+    for column in coverage.columns:
+        melted[column] = top_coverage[column].to_numpy()
     melted.to_csv(os.path.join(args.outdir, "ASIF_melted.csv"), index=False)
 
     # ASIF_transcript_melted_no0.csv
