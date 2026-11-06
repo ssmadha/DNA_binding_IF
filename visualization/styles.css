@@ -35,3 +35,65 @@
 .info-container {
   overflow: auto;
 }
+
+/* ---- Site navigation (bar at the top of each visualization page) ---- */
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid #dee2e6;
+  font-family: sans-serif;
+}
+
+.site-nav a {
+  text-decoration: none;
+}
+
+.site-nav-title {
+  flex: 1;
+  text-align: center;
+  font-weight: 600;
+}
+
+/* ---- Home page ---- */
+.viz-card {
+  text-decoration: none;
+  color: inherit;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.viz-card:hover {
+  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+  transform: translateY(-2px);
+}
+
+.viz-card .card-footer {
+  color: var(--bs-link-color);
+  background: transparent;
+}
+
+/* ---- Heatmap page ---- */
+.viz-hint {
+  margin: 0.5rem 1rem 0;
+  color: #6c757d;
+  font-size: 0.9rem;
+}
+
+/* The heatmap takes its width from this box (but has a minimum width) and
+   sets its own height (a few pixels per gene). Nothing is clipped, so the
+   page itself scrolls down, and sideways when the window is narrower than
+   the heatmap; the window's own scrollbars stay in reach. */
+#viz.heatmap-viz {
+  height: auto;
+  overflow: visible;
+}
+
+.heatmap-tooltip {
+  position: fixed;
+  pointer-events: none;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  z-index: 10;
+}

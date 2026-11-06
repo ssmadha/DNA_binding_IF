@@ -1,4 +1,4 @@
-import * as d3 from 'd3';
+// d3 is loaded globally by heatmap.html
 
 // based on https://vizhub.com/curran/a446f43c024a49608f7ae418cde946a2?file=colorLegend.js
 export const legend = (

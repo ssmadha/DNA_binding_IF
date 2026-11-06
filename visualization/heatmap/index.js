@@ -1,16 +1,52 @@
-import { select } from 'd3';
-import { viz } from './viz';
+import { viz } from './viz.js';
 import {
   asif_melted,
   gene_cluster,
   tissue_cluster,
-} from '@ssmadha/asif';
-import { observeResize } from '@ssmadha/responsive-axes';
+} from '../asif/index.js';
+import { observeResize } from './heatmap.js';
 
 const tissueColumn = 'Tissue';
 const nameColumn = 'Gene Name';
 const idColumn = 'Gene ID';
 const valueColumn = 'ASIF';
+
+// Row height in pixels: all genes, and one gene cluster (tall enough for
+// readable gene names). The heatmap is at least as tall as the window.
+const ROW_PX_ALL = 2;
+const ROW_PX_CLUSTER = 12;
+// Tissue label font size (px); the margins below leave room for the
+// rotated labels at this size
+const TISSUE_FONT_SIZE = 16;
+// Top margin holds the tissue labels and the tissue-cluster strip
+const MARGIN_TOP = 170;
+const MARGIN_BOTTOM = 190;
+const MARGIN_LEFT = 80;
+const MARGIN_RIGHT = 100;
+// Narrowest a tissue column may get (px) before the heatmap scrolls
+// sideways instead, so the rotated tissue labels don't overlap
+const MIN_COLUMN_PX = 26;
+
+// Rows top to bottom: gene cluster 0 (highest mean ASIF) first, genes
+// A-Z within a cluster (numbers by value: ZNF91 before ZNF141). The sort
+// is stable, so each gene's tissues keep their cluster order.
+const heatmapData = [...asif_melted].sort(
+  (a, b) =>
+    gene_cluster[0][a[idColumn]] - gene_cluster[0][b[idColumn]] ||
+    a[nameColumn].localeCompare(b[nameColumn], undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    }),
+);
+
+// Number of genes overall and in each gene cluster, and of tissues
+const nGenes = new Set(asif_melted.map((d) => d[idColumn])).size;
+const nTissues = new Set(asif_melted.map((d) => d[tissueColumn])).size;
+const clusterSizes = d3.rollup(
+  Object.values(gene_cluster[0]),
+  (v) => v.length,
+  (d) => d,
+);
 
 export const main = (container, { state, setState }) => {
   const dimensions = observeResize({
@@ -21,9 +57,24 @@ export const main = (container, { state, setState }) => {
 
   if (dimensions === null) return;
 
-  const { width, height } = dimensions;
+  // Fill the window, but never narrower than MIN_COLUMN_PX per tissue
+  const width = Math.max(
+    dimensions.width,
+    MARGIN_LEFT + MARGIN_RIGHT + nTissues * MIN_COLUMN_PX,
+  );
+  const nRows =
+    state.yFilter === undefined
+      ? nGenes
+      : clusterSizes.get(state.yFilter);
+  const rowPx =
+    state.yFilter === undefined ? ROW_PX_ALL : ROW_PX_CLUSTER;
+  const height = Math.max(
+    window.innerHeight - container.getBoundingClientRect().top,
+    MARGIN_TOP + MARGIN_BOTTOM + nRows * rowPx,
+  );
 
-  const svg = select(container)
+  const svg = d3
+    .select(container)
     .selectAll('svg')
     .data([null])
     .join('svg')
@@ -32,11 +83,12 @@ export const main = (container, { state, setState }) => {
 
   const vizState = {
     ...state,
-    data: asif_melted,
+    data: heatmapData,
     xLabels: (d) => d[tissueColumn],
     xRotation: 45,
+    xTickFontSize: TISSUE_FONT_SIZE,
     xAxisLabelText: 'Tissue',
-    xAxisLabelOffset: 80,
+    xAxisLabelOffset: MARGIN_BOTTOM - 15,
     yLabels: (d) => d[nameColumn],
     yTickSize: 0,
     yAxisLabelText: '',
@@ -44,10 +96,10 @@ export const main = (container, { state, setState }) => {
     heatValue: (d) => d[valueColumn],
     innerRectFill: '#E8E8E8',
     padding: 0 / 100,
-    marginTop: 20,
-    marginBottom: 95,
-    marginLeft: 50,
-    marginRight: 100,
+    marginTop: MARGIN_TOP,
+    marginBottom: MARGIN_BOTTOM,
+    marginLeft: MARGIN_LEFT,
+    marginRight: MARGIN_RIGHT,
     width,
     height,
     xAnnotation: tissue_cluster[0],
@@ -59,7 +111,7 @@ export const main = (container, { state, setState }) => {
     yAnnoWidth: 10,
     legendLabel: 'ASIF',
     legendX: width - 70,
-    legendY: 30,
+    legendY: MARGIN_TOP + 10,
     legendPadding: 20,
     legendHeight: 250,
     legendWidth: 20,
@@ -72,3 +124,15 @@ export const main = (container, { state, setState }) => {
     setState,
   });
 };
+
+// Render loop: setState re-renders with the new state
+const container = document.getElementById('viz');
+
+let state = {};
+
+const setState = (updater) => {
+  state = updater(state);
+  main(container, { state, setState });
+};
+
+main(container, { state, setState });

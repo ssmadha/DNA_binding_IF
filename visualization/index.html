@@ -2,23 +2,58 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>D3 Visualization</title>
+    <title>Alternative Splicing Impact Factor</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <!-- CSS file -->
     <link rel="stylesheet" href="styles.css">
 
 </head>
-<body>
+<body class="home">
 
-    <h1>D3 Visualization</h1>
-    <div id="viz"></div>
+    <main class="container py-5">
+        <header class="mb-5">
+            <h1 class="display-5">Alternative Splicing Impact Factor</h1>
+            <p class="lead">
+                How much does alternative splicing change a transcription
+                factor's ability to bind DNA and other proteins, in each
+                tissue? The ASIF score combines how much of each isoform's
+                DNA-binding and protein-interaction domains survive splicing
+                with how strongly that isoform is expressed (Human Protein
+                Atlas, 40 tissues).
+            </p>
+        </header>
 
-    <!-- Load D3 -->
-    <script src="https://d3js.org/d3.v7.min.js"></script>
-
-    <!-- Load your script -->
-    <script type="module" src="TF_graph/index.js"></script>
+        <div class="row g-4">
+            <div class="col-md-6">
+                <a class="card h-100 viz-card" href="tf_graph.html">
+                    <div class="card-body">
+                        <h2 class="h4 card-title">TF network graph</h2>
+                        <p class="card-text">
+                            Transcription factors as a network for one tissue
+                            at a time: node color is ASIF, size is expression,
+                            outline is gene cluster. Zoom in to see each gene's
+                            transcripts, and click a gene to see its targets.
+                        </p>
+                    </div>
+                    <div class="card-footer">Open the graph &rarr;</div>
+                </a>
+            </div>
+            <div class="col-md-6">
+                <a class="card h-100 viz-card" href="heatmap.html">
+                    <div class="card-body">
+                        <h2 class="h4 card-title">ASIF heatmap</h2>
+                        <p class="card-text">
+                            Every transcription factor's ASIF across all
+                            tissues, with genes and tissues grouped by k-means
+                            cluster. Click a cluster in the sidebar to zoom in
+                            on its genes.
+                        </p>
+                    </div>
+                    <div class="card-footer">Open the heatmap &rarr;</div>
+                </a>
+            </div>
+        </div>
+    </main>
 
 </body>
 </html>

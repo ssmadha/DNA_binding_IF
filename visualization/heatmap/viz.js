@@ -1,3 +1,5 @@
+import { axes } from './heatmap.js';
+import { legend } from './legend.js';
 
 export const viz = (svg, { state, setState }) => {
   const {
@@ -7,6 +9,7 @@ export const viz = (svg, { state, setState }) => {
     yAnnoLabels,
     xLabels,
     xRotation,
+    xTickFontSize,
     xAxisLabelText,
     xAxisLabelOffset,
     yLabels,
@@ -52,9 +55,10 @@ export const viz = (svg, { state, setState }) => {
     ])
     .padding(padding);
 
+  // Rows top to bottom in data order
   const yScale = d3.scaleBand(filtData.map(yLabels), [
-    height - marginBottom,
     marginTop,
+    height - marginBottom,
   ]);
 
   const heatScale = d3.scaleSequential(
@@ -102,13 +106,18 @@ export const viz = (svg, { state, setState }) => {
     xAxisLabelOffset,
     yAxisLabelText,
     yAxisLabelOffset,
+    // Tissue names along the top too, just above the tissue-cluster strip
+    xTopAxisOffset: xAnnoPadding + xAnnoHeight + 2,
+    xTickFontSize,
   });
 
+  // One tooltip div, reused across re-renders
   const hmToolTip = d3
     .select('body')
-    .append('div')
-    .attr('class', 'tooltip')
-    .style('opacity', 0);
+    .selectAll('div.heatmap-tooltip')
+    .data([null])
+    .join((enter) => enter.append('div').style('opacity', 0))
+    .attr('class', 'heatmap-tooltip');
 
   // Heatmap
   svg
@@ -130,11 +139,13 @@ export const viz = (svg, { state, setState }) => {
       hmToolTip
         .html(
           `Gene: ${yLabels(d)} <br>
-        Tissue: ${xLabels(d)}`,
+        Tissue: ${xLabels(d)} <br>
+        ASIF: ${heatValue(d).toFixed(3)}`,
         )
         .style('position', 'fixed')
-        .style('left', event.pageX + 10 + 'px')
-        .style('top', event.pageY + 10 + 'px')
+        // position: fixed, so viewport (client) coordinates
+        .style('left', event.clientX + 10 + 'px')
+        .style('top', event.clientY + 10 + 'px')
         .style('background', '#bbbbbb');
     })
     .on('mouseout', function () {
@@ -162,11 +173,12 @@ export const viz = (svg, { state, setState }) => {
     .attr('height', xAnnoHeight)
     .attr('fill', (d) => xColor(xAnnotation[d]));
 
-  //remove duplicates from the yLabels and yAnnoLabels columns of filtData
+  // One [yLabel, yAnnoLabel] pair per gene (a Set of arrays doesn't
+  // dedupe, since every array is a new object)
   const yAnnotationDedup = Array.from(
-    new Set(
-      filtData.map((d) => [yLabels(d), yAnnoLabels(d)]),
-    ),
+    new Map(
+      filtData.map((d) => [yLabels(d), [yLabels(d), yAnnoLabels(d)]]),
+    ).values(),
   );
 
   //Y annotation

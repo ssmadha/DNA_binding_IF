@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>ASIF Heatmap · ASIF</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <link rel="stylesheet" href="styles.css">
+
+</head>
+<body>
+
+    <nav class="site-nav">
+        <a href="index.html">&larr; Home</a>
+        <span class="site-nav-title">ASIF heatmap</span>
+        <a href="tf_graph.html">TF network graph &rarr;</a>
+    </nav>
+    <p class="viz-hint">
+        Genes (rows) and tissues (columns) are ordered by k-means cluster.
+        Click a color in the right-hand sidebar to show only that gene
+        cluster; click again to show all genes.
+    </p>
+    <div id="viz" class="heatmap-viz"></div>
+
+    <!-- Load D3 -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+
+    <script type="module" src="heatmap/index.js"></script>
+
+</body>
+</html>
