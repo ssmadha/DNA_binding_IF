@@ -91,11 +91,9 @@ for (const d of ppi_edges_string_byGene) {
 for (const d of hi_union) {
   d.coverage = +d.coverage;
 }
-//import data from this URL: https://raw.githubusercontent.com/ssmadha/DNA_binding_IF/main/ASIF_transcript_melted_no0.csv
-//import axios from 'axios';
-
-const url =
-  'https://raw.githubusercontent.com/ssmadha/DNA_binding_IF/main/ASIF_transcript_melted_no0.csv';
+// Transcript-level ASIF, built with code/scripts/make_visualization_data.py
+// (previously fetched from the repo-root copy on GitHub main)
+const url = './asif/ASIF_transcript_melted_no0.csv';
 
 export async function loadTranscriptData() {
   const data = await d3.csv(url);
