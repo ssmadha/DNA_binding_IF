@@ -23,6 +23,14 @@ export const simulate = ({
   strengthXY,
   velocityDecay,
 }) => {
+  // Pull toward the center at full strength when a node is outside the
+  // bounds, half strength inside. (Was `&&`, which is never true, so every
+  // node always got half strength.)
+  const strengthX = (d) =>
+    d.x < simMinX || d.x > simMaxX ? strengthXY : strengthXY / 2;
+  const strengthY = (d) =>
+    d.y < simMinY || d.y > simMaxY ? strengthXY : strengthXY / 2;
+
   const sim = d3
     .forceSimulation(nodes)
     .force(
@@ -56,21 +64,13 @@ export const simulate = ({
       'x',
       d3
         .forceX(centerX)
-        .strength((d) =>
-          d.x < simMinX && d.x > simMaxX
-            ? strengthXY
-            : strengthXY / 2,
-        ),
+        .strength(strengthX),
     )
     .force(
       'y',
       d3
         .forceY(centerY)
-        .strength((d) =>
-          d.y < simMinY && d.y > simMaxY
-            ? strengthXY
-            : strengthXY / 2,
-        ),
+        .strength(strengthY),
     )
     .velocityDecay(velocityDecay)
     .stop();
@@ -83,10 +83,14 @@ export const simulate = ({
   //   }),
   //);
 
-  sim.tick(
-    Math.ceil(
-      Math.log(sim.alphaMin()) /
-        Math.log(1 - sim.alphaDecay()),
-    ),
+  // d3 evaluates force strengths once, from the starting positions, so
+  // re-apply them every tick to follow nodes as they move in or out
+  const nTicks = Math.ceil(
+    Math.log(sim.alphaMin()) / Math.log(1 - sim.alphaDecay()),
   );
+  for (let i = 0; i < nTicks; i++) {
+    sim.force('x').strength(strengthX);
+    sim.force('y').strength(strengthY);
+    sim.tick();
+  }
 };

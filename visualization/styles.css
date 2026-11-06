@@ -32,6 +32,21 @@
   color: #333333;
 }
 
+/* Bar under the TF graph row; drag it up or down to change the row height */
+.view-resize-handle {
+  height: 10px;
+  margin: 2px 10px 8px;
+  border-radius: 5px;
+  background: #e9ecef
+    linear-gradient(#adb5bd, #adb5bd) center / 40px 2px no-repeat;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.view-resize-handle:hover {
+  background-color: #ced4da;
+}
+
 .info-container {
   overflow: auto;
 }
@@ -76,6 +91,30 @@
 /* ---- Heatmap page ---- */
 .viz-hint {
   margin: 0.5rem 1rem 0;
+  color: #6c757d;
+  font-size: 0.9rem;
+}
+
+/* Expression-limit slider row above the heatmap */
+.heatmap-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 1rem;
+  margin: 0.5rem 1rem 0;
+  font-family: sans-serif;
+}
+
+.heatmap-controls .form-label {
+  margin: 0;
+  min-width: 13rem;
+}
+
+.heatmap-controls .form-range {
+  width: 20rem;
+}
+
+.heatmap-controls .expression-summary {
   color: #6c757d;
   font-size: 0.9rem;
 }

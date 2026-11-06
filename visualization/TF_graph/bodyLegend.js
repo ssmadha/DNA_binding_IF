@@ -13,6 +13,9 @@ export const bodyLegend = (
     legendFontSize,
     tickSpacing,
     tickPadding,
+    // Entries fill the first column top to bottom, then the next
+    columns = 1,
+    columnWidth = 0,
     clickedOrgan,
     setClickedOrgan,
     hoveredOrgan,
@@ -34,9 +37,12 @@ export const bodyLegend = (
     .text(legendLabel)
     .attr('font-size', legendLabelFontSize);
 
+  const entries = Object.keys(dataDict);
+  const rows = Math.ceil(entries.length / columns);
+
   legendGroup
     .selectAll('g.tick')
-    .data(Object.keys(dataDict))
+    .data(entries)
     .join((enter) =>
       enter
         .append('g')
@@ -48,7 +54,9 @@ export const bodyLegend = (
     .attr(
       'transform',
       (d, i) =>
-        `translate(0,${legendPadding + i * tickSpacing})`,
+        `translate(${Math.floor(i / rows) * columnWidth},${
+          legendPadding + (i % rows) * tickSpacing
+        })`,
     )
     .call((selection) => {
       selection

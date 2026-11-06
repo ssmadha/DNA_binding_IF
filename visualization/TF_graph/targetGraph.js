@@ -2,7 +2,8 @@
 
 export const targetGraph = (
   selection,
-  { nodes, clickedNode, links, tissue, geneLevelExpression, idValue, textValue, tissueValue, radiusValue, radiusScale },
+  // geneExpression: Map gene ID -> expression row, for this tissue
+  { nodes, clickedNode, links, geneExpression, textValue, radiusValue, radiusScale },
 ) => {
   if (!nodes || nodes.length === 0 || !links) {
     return;
@@ -36,9 +37,7 @@ export const targetGraph = (
 
   Array.from(connectedNodeIds).forEach((d) => {
     const existingNode = nodes.find((n) => n.id === d.id);
-    const unfoundInfo = geneLevelExpression.find((n) => d.id === idValue(n) & tissue === tissueValue(n))
-    console.log(d.id)
-    console.log(unfoundInfo)
+    const unfoundInfo = geneExpression.get(d.id);
     const node = existingNode
       ? {
           ...existingNode,

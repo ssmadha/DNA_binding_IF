@@ -4,7 +4,12 @@ export const infoView = (
   selection,
   { nodes, data, subData, tissue },
 ) => {
-  //console.log(nodes);
+  // Rebuild only when the selected gene(s) or tissue change, not on every
+  // render (zooming redraws many times a second; the filters below scan
+  // the whole ASIF and transcript tables)
+  const key = `${tissue}|${(nodes ?? []).map((d) => d.id).join(',')}`;
+  if (selection.attr('data-key') === key) return;
+  selection.attr('data-key', key);
 
   //find the row in data whose ID column matches node.id
   const matchedRows = nodes

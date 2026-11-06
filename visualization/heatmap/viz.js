@@ -39,6 +39,14 @@ export const viz = (svg, { state, setState }) => {
     legendWidth,
     legendTickNumber,
     legendColorNumber,
+    // Optional expression filter: cells where cellShown(d) is false are
+    // drawn in maskFill and listed in the legend as maskLabel
+    cellShown,
+    maskFill,
+    maskLabel,
+    expressionValue,
+    // Changes whenever the set of shown rows changes
+    rowsKey = String(yFilter),
   } = state;
 
   const filtData =
@@ -120,15 +128,14 @@ export const viz = (svg, { state, setState }) => {
     .attr('class', 'heatmap-tooltip');
 
   // Heatmap cells live in their own group. When the shown rows change
-  // (cluster filter on/off), the group is emptied in one step and the
-  // cells are drawn fresh: letting d3 remove tens of thousands of
+  // (cluster or expression filter), the group is emptied in one step and
+  // the cells are drawn fresh: letting d3 remove tens of thousands of
   // leftover cells one by one takes Firefox 10-40 s.
   const cellsGroup = svg
     .selectAll('g.cells')
     .data([null])
     .join('g')
     .attr('class', 'cells');
-  const rowsKey = String(yFilter);
   if (cellsGroup.attr('data-rows') !== rowsKey) {
     cellsGroup.node().replaceChildren();
     cellsGroup.attr('data-rows', rowsKey);
@@ -143,7 +150,9 @@ export const viz = (svg, { state, setState }) => {
     .attr('y', (d) => yScale(yLabels(d)))
     .attr('width', xScale.bandwidth())
     .attr('height', yScale.bandwidth())
-    .attr('fill', (d) => heatScale(heatValue(d)))
+    .attr('fill', (d) =>
+      cellShown && !cellShown(d) ? maskFill : heatScale(heatValue(d)),
+    )
     .on('mouseover', function (event, d) {
       const [pointerX, pointerY] = d3.pointer(event);
       hmToolTip
@@ -154,7 +163,11 @@ export const viz = (svg, { state, setState }) => {
         .html(
           `Gene: ${yLabels(d)} <br>
         Tissue: ${xLabels(d)} <br>
-        ASIF: ${heatValue(d).toFixed(3)}`,
+        ASIF: ${heatValue(d).toFixed(3)}` +
+            (expressionValue
+              ? `<br>Expression: ${d3.format(',.2f')(expressionValue(d))} TPM` +
+                (cellShown && !cellShown(d) ? ' (below limit)' : '')
+              : ''),
         )
         .style('position', 'fixed')
         // position: fixed, so viewport (client) coordinates
@@ -228,5 +241,7 @@ export const viz = (svg, { state, setState }) => {
     legendWidth,
     legendTickNumber,
     legendColorNumber,
+    maskFill: cellShown ? maskFill : undefined,
+    maskLabel,
   });
 };

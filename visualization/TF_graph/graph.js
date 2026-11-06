@@ -81,7 +81,10 @@ export const graph = (
 
   // if we don't have any nodes
   if (!nodes || nodes.length < 1) {
-    networkGroup.selectAll('circle.nodes').remove();
+    // Remove the whole node groups (not just their circles): empty groups
+    // left behind would be reused, circle-less, when an organ is picked again
+    networkGroup.selectAll('g.nodeGroup').remove();
+    networkGroup.selectAll('text.nodes').remove();
 
     networkGroup.selectAll('path.links').remove();
     return;
@@ -360,7 +363,9 @@ export const graph = (
     .attr('refX', 9)
     .attr('refY', 5)
     .attr('orient', 'auto-start-reverse')
-    .append('path')
+    .selectAll('path')
+    .data([null])
+    .join('path')
     .attr('d', 'M0,1 L0,9 L10,5 z')
     .attr('fill', 'context-stroke'); // Path for arrowhead shape
 

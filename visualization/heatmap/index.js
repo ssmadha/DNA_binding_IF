@@ -5,11 +5,19 @@ import {
   tissue_cluster,
 } from '../asif/index.js';
 import { observeResize } from './heatmap.js';
+import { logSlider } from '../asif/logSlider.js';
 
 const tissueColumn = 'Tissue';
 const nameColumn = 'Gene Name';
 const idColumn = 'Gene ID';
 const valueColumn = 'ASIF';
+const expressionColumn = 'Expression';
+
+// Expression filter (TPM). Cells below the limit are grayed out, and genes
+// below it in every tissue are hidden. The slider is log-scaled (see
+// asif/logSlider.js).
+const DEFAULT_EXPRESSION_LIMIT = 1;
+const MASK_FILL = '#d0d0d0';
 
 // Row height in pixels: all genes, and one gene cluster (tall enough for
 // readable gene names). The heatmap is at least as tall as the window.
@@ -39,14 +47,89 @@ const heatmapData = [...asif_melted].sort(
     }),
 );
 
-// Number of genes overall and in each gene cluster, and of tissues
-const nGenes = new Set(asif_melted.map((d) => d[idColumn])).size;
 const nTissues = new Set(asif_melted.map((d) => d[tissueColumn])).size;
-const clusterSizes = d3.rollup(
-  Object.values(gene_cluster[0]),
-  (v) => v.length,
-  (d) => d,
+
+// Each gene's highest expression over the tissues, for hiding genes
+const geneMaxExpression = d3.rollup(
+  asif_melted,
+  (v) => d3.max(v, (d) => d[expressionColumn]),
+  (d) => d[idColumn],
 );
+
+// Slider position <-> expression limit
+const {
+  steps: SLIDER_STEPS,
+  positionToLimit,
+  limitToPosition,
+  formatLimit,
+} = logSlider({ maxValue: d3.max(geneMaxExpression.values()) });
+
+// Slider, its label and a count of the genes shown, above the heatmap
+const renderControls = ({
+  limit,
+  nShown,
+  nInView,
+  yFilter,
+  setState,
+}) => {
+  const controls = d3.select('#heatmap-controls');
+
+  const label = controls
+    .selectAll('label.expression-limit-label')
+    .data([null])
+    .join('label')
+    .attr('class', 'form-label expression-limit-label')
+    .attr('for', 'expressionLimit')
+    .text(`Expression limit: ${formatLimit(limit)}`);
+
+  controls
+    .selectAll('input.expression-limit')
+    .data([null])
+    .join('input')
+    .attr('type', 'range')
+    .attr('class', 'form-range expression-limit')
+    .attr('id', 'expressionLimit')
+    .attr('min', 0)
+    .attr('max', SLIDER_STEPS)
+    .attr('step', 1)
+    .property('value', limitToPosition(limit))
+    // Update the label while dragging; filter (a full redraw) on release
+    .on('input', (event) =>
+      label.text(
+        `Expression limit: ${formatLimit(
+          positionToLimit(+event.target.value),
+        )}`,
+      ),
+    )
+    .on('change', (event) =>
+      setState((s) => ({
+        ...s,
+        expressionLimit: positionToLimit(+event.target.value),
+      })),
+    );
+
+  controls
+    .selectAll('span.expression-summary')
+    .data([null])
+    .join('span')
+    .attr('class', 'expression-summary')
+    .text(
+      `Showing ${nShown.toLocaleString()} of ${nInView.toLocaleString()} genes` +
+        (yFilter === undefined ? '' : ' in this cluster') +
+        '; gray cells are below the limit.',
+    );
+
+  controls
+    .selectAll('button.show-all-clusters')
+    .data(yFilter === undefined ? [] : [null])
+    .join('button')
+    .attr('type', 'button')
+    .attr('class', 'btn btn-sm btn-outline-secondary show-all-clusters')
+    .text('Show all clusters')
+    .on('click', () =>
+      setState((s) => ({ ...s, yFilter: undefined, yTickFormat: '' })),
+    );
+};
 
 export const main = (container, { state, setState }) => {
   const dimensions = observeResize({
@@ -62,10 +145,30 @@ export const main = (container, { state, setState }) => {
     dimensions.width,
     MARGIN_LEFT + MARGIN_RIGHT + nTissues * MIN_COLUMN_PX,
   );
-  const nRows =
-    state.yFilter === undefined
-      ? nGenes
-      : clusterSizes.get(state.yFilter);
+  // Genes in view (all, or the selected cluster) and those that pass the
+  // expression limit in at least one tissue
+  const limit = state.expressionLimit ?? DEFAULT_EXPRESSION_LIMIT;
+  const genesInView = [...geneMaxExpression.keys()].filter(
+    (g) =>
+      state.yFilter === undefined ||
+      gene_cluster[0][g] === state.yFilter,
+  );
+  const shownGenes = new Set(
+    genesInView.filter((g) => geneMaxExpression.get(g) >= limit),
+  );
+  const shownData = heatmapData.filter((d) =>
+    shownGenes.has(d[idColumn]),
+  );
+
+  renderControls({
+    limit,
+    nShown: shownGenes.size,
+    nInView: genesInView.length,
+    yFilter: state.yFilter,
+    setState,
+  });
+
+  const nRows = shownGenes.size;
   const rowPx =
     state.yFilter === undefined ? ROW_PX_ALL : ROW_PX_CLUSTER;
   const height = Math.max(
@@ -83,7 +186,13 @@ export const main = (container, { state, setState }) => {
 
   const vizState = {
     ...state,
-    data: heatmapData,
+    data: shownData,
+    // The cells are redrawn from scratch when the shown rows change
+    rowsKey: `${state.yFilter}|${limit}`,
+    cellShown: (d) => d[expressionColumn] >= limit,
+    maskFill: MASK_FILL,
+    maskLabel: 'Below limit',
+    expressionValue: (d) => d[expressionColumn],
     xLabels: (d) => d[tissueColumn],
     xRotation: 45,
     xTickFontSize: TISSUE_FONT_SIZE,

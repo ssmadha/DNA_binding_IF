@@ -10,8 +10,82 @@ import {clusterLegend} from './clusterLegend.js';
 import {nodeLegend} from './nodeLegend.js';
 import {targetGraph} from './targetGraph.js';
 import {infoView} from './infoView.js';
+import {logSlider} from '../asif/logSlider.js';
 
 const transcript_data = await loadTranscriptData()
+
+// Expression limit slider on a log scale (same as the heatmap's)
+const {
+  steps: SLIDER_STEPS,
+  positionToLimit,
+  limitToPosition,
+  formatLimit,
+} = logSlider({maxValue: d3.max(asif_melted, (d) => d.Expression)});
+
+// Height of the body figure + network graph row (px), set by dragging the
+// bar under it; remembered in this browser
+const VIEW_HEIGHT_DEFAULT = 420;
+const VIEW_HEIGHT_MIN = 360; // the organ list and node legend need this
+const VIEW_HEIGHT_MAX = 1400;
+const VIEW_HEIGHT_KEY = 'tfGraphViewHeight';
+const clampViewHeight = (h) =>
+  Math.round(Math.min(VIEW_HEIGHT_MAX, Math.max(VIEW_HEIGHT_MIN, h)));
+const savedViewHeight = () => {
+  try {
+    const h = +localStorage.getItem(VIEW_HEIGHT_KEY);
+    return h ? clampViewHeight(h) : VIEW_HEIGHT_DEFAULT;
+  } catch {
+    return VIEW_HEIGHT_DEFAULT;
+  }
+};
+
+// Drag bar: redraws at the new height while dragging; on release re-runs
+// the layout (from the current positions, so it pulls nodes inside the new
+// bounds rather than scrambling them) and saves the height
+let dragStart = null;
+const viewResizeDrag = d3
+  .drag()
+  .on('start', (event) => {
+    dragStart = { y: event.y, height: state.viewHeight };
+  })
+  .on('drag', (event) =>
+    setState((s) => ({
+      ...s,
+      viewHeight: clampViewHeight(dragStart.height + event.y - dragStart.y),
+      keepData: true,
+      freezeSim: true,
+    })),
+  )
+  .on('end', () => {
+    setState((s) => ({ ...s, keepData: true, freezeSim: false }));
+    try {
+      localStorage.setItem(VIEW_HEIGHT_KEY, state.viewHeight);
+    } catch {}
+  });
+
+// TF -> target edges for the small target graph, built once
+const targetLinks = TFLink_Ensembl_ID.map((d) => ({
+  source: d.TF,
+  target: d.target,
+  text: d.target_symbol,
+}));
+
+// Gene ID -> HPA expression row, one Map per tissue, built on first use
+// (the HPA table has a row per gene and tissue, too big to search per render)
+const expressionByTissue = new Map();
+const tissueExpression = (tissue) => {
+  if (!expressionByTissue.has(tissue)) {
+    expressionByTissue.set(
+      tissue,
+      new Map(
+        gene_level_expression
+          .filter((d) => d.Tissue === tissue)
+          .map((d) => [d.Gene, d]),
+      ),
+    );
+  }
+  return expressionByTissue.get(tissue);
+};
 
 export const main = (container, { state, setState }) => {
 
@@ -45,26 +119,33 @@ export const main = (container, { state, setState }) => {
     clickedNodes: clickedNode,
     filterLimit,
     geneSearch,
+    showUnconnected = false,
+    viewHeight,
   } = state;
+
+  if (viewHeight === undefined) {
+    setState((state) => ({ ...state, viewHeight: savedViewHeight() }));
+    return;
+  }
 
   if (filterLimit === undefined) {
     setState((state) => ({
       ...state,
-      filterLimit: 10,
+      filterLimit: 1,
     }));
     return;
   }
 
   const nodeLegendWidth = 100;
-  const nodeLegendHeight = 500;
+  const nodeLegendHeight = viewHeight;
 
   const bodyWidth = 360;
-  const bodyHeight = 550;
+  const bodyHeight = viewHeight;
 
   const netGraphX = bodyWidth;
   const netGraphY = 0;
   const netGraphWidth = width - netGraphX - nodeLegendWidth;
-  const netGraphHeight = bodyHeight;
+  const netGraphHeight = viewHeight;
 
   const simMinX = 10;
   const simMaxX = netGraphWidth - 10;
@@ -97,7 +178,7 @@ export const main = (container, { state, setState }) => {
     .join('label')
     .attr('class', 'form-label')
     .attr('for', 'filterRange')
-    .text(`Expression Limit: ${filterLimit}`);
+    .text(`Expression Limit: ${formatLimit(filterLimit)}`);
 
   filterRangeDiv
     .selectAll('input')
@@ -107,24 +188,20 @@ export const main = (container, { state, setState }) => {
     .attr('class', 'form-range')
     .attr('id', 'filterRange')
     .attr('min', 0)
-    .attr(
-      'max',
-      nodes
-        ? d3.max(nodes, (d) => d.Expression)
-        : d3.max(asif_melted, (d) => d.Expression),
-    )
-    .attr('value', filterLimit)
+    .attr('max', SLIDER_STEPS)
+    .attr('step', 1)
+    .property('value', limitToPosition(filterLimit))
     .on('input', (event) =>
       setState((state) => ({
         ...state,
-        filterLimit: event.target.value,
+        filterLimit: positionToLimit(+event.target.value),
         freezeSim: true,
       })),
     )
     .on('change', (event) =>
       setState((state) => ({
         ...state,
-        filterLimit: event.target.value,
+        filterLimit: positionToLimit(+event.target.value),
         keepData: false,
         freezeSim: false,
       })),
@@ -165,6 +242,40 @@ export const main = (container, { state, setState }) => {
         }));
       }
     });
+
+  // Switch: also show genes with no interactions among the shown genes
+  const unconnectedDiv = menusContainer
+    .selectAll('div.unconnected-toggle')
+    .data([null])
+    .join('div')
+    .attr('class', 'unconnected-toggle col form-check form-switch');
+
+  unconnectedDiv
+    .selectAll('input')
+    .data([null])
+    .join('input')
+    .attr('type', 'checkbox')
+    .attr('class', 'form-check-input')
+    .attr('role', 'switch')
+    .attr('id', 'showUnconnected')
+    .property('checked', showUnconnected)
+    // Re-run the layout with the new set of nodes
+    .on('change', (event) =>
+      setState((state) => ({
+        ...state,
+        showUnconnected: event.target.checked,
+        keepData: true,
+        freezeSim: false,
+      })),
+    );
+
+  unconnectedDiv
+    .selectAll('label')
+    .data([null])
+    .join('label')
+    .attr('class', 'form-check-label')
+    .attr('for', 'showUnconnected')
+    .text('Show unconnected genes');
 
   const setClickedCluster = (clickedCluster) => {
     setState((state) => ({
@@ -239,6 +350,19 @@ export const main = (container, { state, setState }) => {
     .join('div')
     .attr('class', 'flex-row view-container');
 
+  // Drag bar right under the view row (inserted before the info section,
+  // whichever was created first)
+  containerSelection
+    .selectAll('div.view-resize-handle')
+    .data([null])
+    .join((enter) =>
+      enter
+        .insert('div', 'div.clicked-info-container')
+        .attr('class', 'view-resize-handle')
+        .attr('title', 'Drag to change the graph height')
+        .call(viewResizeDrag),
+    );
+
   const bodyGroup = viewDiv
     .selectAll('div.body')
     .data([null])
@@ -258,12 +382,16 @@ export const main = (container, { state, setState }) => {
   bodySVG.call(body, {
     bodyData,
     organDict,
+    width: bodyWidth,
+    height: bodyHeight,
     legendLabel: 'Organ',
     legendLabelFontSize: 22,
-    legendX: 20,
+    legendX: 15,
     legendY: 25,
     legendPadding: 13,
     legendFontSize: 12,
+    legendColumns: 2,
+    legendColumnWidth: 105,
     tickSpacing: 13,
     tickPadding: 0,
     clickedOrgan,
@@ -351,17 +479,18 @@ export const main = (container, { state, setState }) => {
     .attr('width', netGraphWidth)
     .attr('height', netGraphHeight);
 
-  // filter nodes based on those that exist in links
+  // Nodes with at least one link, unless unconnected ones are switched on.
+  // Link ends are IDs before the first layout and node objects after it.
+  const linkedIds = new Set(
+    (links ?? []).flatMap((link) => [
+      link.source.id ?? link.source,
+      link.target.id ?? link.target,
+    ]),
+  );
   const filteredNodes = nodes
-    ? nodes.filter((node) =>
-        links.some(
-          (link) =>
-            link.source === node.id ||
-            link.target === node.id ||
-            link.source.id === node.id ||
-            link.target.id === node.id,
-        ),
-      )
+    ? showUnconnected
+      ? nodes
+      : nodes.filter((node) => linkedIds.has(node.id))
     : [];
 
   if (!freezeSim && clickedOrgan) {
@@ -445,8 +574,9 @@ export const main = (container, { state, setState }) => {
 
   //console.log(nodes);
   graph(graphSvg, {
+    // Search within the nodes shown (so it follows the unconnected switch)
     nodes: geneSearch
-      ? nodes.filter((d) =>
+      ? filteredNodes.filter((d) =>
           d.text
             .toLowerCase()
             .includes(geneSearch.toLowerCase()),
@@ -492,7 +622,7 @@ export const main = (container, { state, setState }) => {
       legendFontSize: 12,
       colorNumber: 100,
       colorPadding: 15,
-      colorHeight: 250,
+      colorHeight: 200,
       colorWidth: 20,
       colorTickNumber: 8,
       legendSpacing: 35,
@@ -531,18 +661,9 @@ export const main = (container, { state, setState }) => {
     targetGraph(targetDiv, {
       nodes,
       clickedNode,
-      links: TFLink_Ensembl_ID.map((d) => {
-        return {
-          source: d.TF,
-          target: d.target,
-          text: d.target_symbol,
-        }
-      }),
-      tissue: clickedOrgan,
-      geneLevelExpression: gene_level_expression,
-      idValue: (d) => d.Gene,
+      links: targetLinks,
+      geneExpression: tissueExpression(clickedOrgan),
       textValue: (d) => d["Gene name"],
-      tissueValue: (d) => d.Tissue,
       radiusValue: (d) => d.nTPM,
       radiusScale: d3.scaleLinear([0,500], [3,20]),
     });

@@ -13,6 +13,9 @@ export const legend = (
     legendWidth,
     legendTickNumber,
     legendColorNumber,
+    // Optional extra swatch below the color bar (e.g. filtered-out cells)
+    maskFill,
+    maskLabel = '',
   },
 ) => {
   const legendGroup = svg
@@ -67,4 +70,28 @@ export const legend = (
     .attr('height', legendHeight / legendColorVals.length)
     .attr('width', legendWidth)
     .attr('fill', (d) => colorScale(d));
+
+  // Swatch below the color bar, label under it (the legend sits close to
+  // the right edge, so there's no room beside it)
+  const maskY = legendPadding + legendHeight + 10;
+  legendGroup
+    .selectAll('rect.legend-mask')
+    .data(maskFill ? [null] : [])
+    .join('rect')
+    .attr('class', 'legend-mask')
+    .attr('x', 0)
+    .attr('y', maskY)
+    .attr('width', legendWidth)
+    .attr('height', 15)
+    .attr('fill', maskFill);
+
+  // One word per line, so the label stays inside the right margin
+  legendGroup
+    .selectAll('text.legend-mask-label')
+    .data(maskFill ? maskLabel.split(' ') : [])
+    .join('text')
+    .attr('class', 'legend-mask-label')
+    .attr('x', 0)
+    .attr('y', (d, i) => maskY + 15 + 16 * (i + 1))
+    .text((d) => d);
 };

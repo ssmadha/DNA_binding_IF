@@ -5,12 +5,18 @@ export const body = (
   {
     bodyData,
     organDict,
+    width,
+    height,
+    // Space between the organ list and the body figure (px)
+    figureGap = 10,
     legendLabel,
     legendLabelFontSize,
     legendX,
     legendY,
     legendPadding,
     legendFontSize,
+    legendColumns,
+    legendColumnWidth,
     tickSpacing,
     tickPadding,
     clickedOrgan,
@@ -25,7 +31,15 @@ export const body = (
 
   const organData = bodyData.filter((d) => d.id !== 'body');
 
-  selection
+  // Body outline and organs share one group, scaled to fit beside the
+  // organ list
+  const figure = selection
+    .selectAll('g.body-figure')
+    .data([null])
+    .join('g')
+    .attr('class', 'body-figure');
+
+  figure
     .selectAll('path.outline')
     .data(outlineData)
     .join('path')
@@ -42,7 +56,7 @@ export const body = (
         : `translate(${d.x}, ${d.y}) scale(${d.scale})`,
     );
 
-  selection
+  figure
     .selectAll('path.organ')
     .data(organData)
     .join('path')
@@ -75,6 +89,8 @@ export const body = (
     legendY,
     legendPadding,
     legendFontSize,
+    columns: legendColumns,
+    columnWidth: legendColumnWidth,
     tickSpacing,
     tickPadding,
     clickedOrgan,
@@ -82,4 +98,23 @@ export const body = (
     hoveredOrgan,
     setHoveredOrgan,
   });
+
+  // Fit the figure into the box right of the organ list, centered.
+  // getBBox() ignores an element's own transform, so these are the
+  // figure's unscaled size and the legend's untranslated extent.
+  const legendBox = selection.select('g.legend').node().getBBox();
+  const left = legendX + legendBox.x + legendBox.width + figureGap;
+  const box = figure.node().getBBox();
+  const pad = 5;
+  const availWidth = width - left - pad;
+  const availHeight = height - 2 * pad;
+  if (box.width > 0 && availWidth > 0) {
+    const scale = Math.min(
+      availWidth / box.width,
+      availHeight / box.height,
+    );
+    const x = left + (availWidth - box.width * scale) / 2 - box.x * scale;
+    const y = pad + (availHeight - box.height * scale) / 2 - box.y * scale;
+    figure.attr('transform', `translate(${x},${y}) scale(${scale})`);
+  }
 };
