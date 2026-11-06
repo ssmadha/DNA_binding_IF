@@ -131,7 +131,10 @@ const container = document.getElementById('viz');
 let state = {};
 
 const setState = (updater) => {
-  state = updater(state);
+  const next = updater(state);
+  // Nothing changed (e.g. a height-only resize): don't redraw
+  if (next === state) return;
+  state = next;
   main(container, { state, setState });
 };
 

@@ -119,8 +119,22 @@ export const viz = (svg, { state, setState }) => {
     .join((enter) => enter.append('div').style('opacity', 0))
     .attr('class', 'heatmap-tooltip');
 
-  // Heatmap
-  svg
+  // Heatmap cells live in their own group. When the shown rows change
+  // (cluster filter on/off), the group is emptied in one step and the
+  // cells are drawn fresh: letting d3 remove tens of thousands of
+  // leftover cells one by one takes Firefox 10-40 s.
+  const cellsGroup = svg
+    .selectAll('g.cells')
+    .data([null])
+    .join('g')
+    .attr('class', 'cells');
+  const rowsKey = String(yFilter);
+  if (cellsGroup.attr('data-rows') !== rowsKey) {
+    cellsGroup.node().replaceChildren();
+    cellsGroup.attr('data-rows', rowsKey);
+  }
+
+  cellsGroup
     .selectAll('rect.mark')
     .data(filtData)
     .join('rect')
