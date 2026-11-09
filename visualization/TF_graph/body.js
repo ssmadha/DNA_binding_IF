@@ -9,6 +9,8 @@ export const body = (
     height,
     // Space between the organ list and the body figure (px)
     figureGap = 10,
+    // Space above the body figure, below the top of the organ list (px)
+    figureTopGap = 10,
     legendLabel,
     legendLabelFontSize,
     legendX,
@@ -106,7 +108,7 @@ export const body = (
   // untranslated extent.
   const legendBox = selection.select('g.legend').node().getBBox();
   const left = legendX + legendBox.x + legendBox.width + figureGap;
-  const top = Math.max(legendY + legendBox.y, 0);
+  const top = Math.max(legendY + legendBox.y, 0) + figureTopGap;
   const box = figure.node().getBBox();
   const pad = 5;
   const availWidth = width - left - pad;

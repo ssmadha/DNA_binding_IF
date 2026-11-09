@@ -28,42 +28,36 @@ export const graph = (
     setState,
     selectedIds = [], // IDs of the clicked node(s), marked with a star
     linkOpacity = () => 1, // node -> opacity of the line ends at that node
+    searchIds = null, // gene search matches (Set of IDs); others are faded
   },
 ) => {
-  //drag code from https://vizhub.com/curran/a6c068082da148f3b637e7c5b4bfabcb
+  // Gene search fading: non-matching genes and their lines fade back;
+  // a line from a match to a non-match stays half visible
+  const SEARCH_FADE = 0.12;
+  const searchFaded = (d) => searchIds !== null && !searchIds.has(d.id);
+  const searchLinkFactor = (d) =>
+    [1, 0.35, SEARCH_FADE][searchFaded(d.source) + searchFaded(d.target)];
+
+  // Drag moves the node object itself, which the links share, so lines
+  // and later layouts follow it (copying it, as before, left the links and
+  // the layout on the old copy). The node is kept fully inside the
+  // visible part of the graph, so it can't be dropped off-screen.
   const dragBehavior = d3
     .drag()
-    .on('drag', (event, draggedDatum) => {
-      setState((state) => ({
-        ...state,
-        nodes: state.nodes.map((d) =>
-          d.id === draggedDatum.id
-            ? { ...d, x: event.x, y: event.y }
-            : d,
-        ),
-        links: state.links.map((d) =>
-          d.source.id === draggedDatum.id
-            ? {
-                ...d,
-                source: {
-                  ...d.source,
-                  x: event.x,
-                  y: event.y,
-                },
-              }
-            : d.target.id === draggedDatum.id
-              ? {
-                  ...d,
-                  target: {
-                    ...d.target,
-                    x: event.x,
-                    y: event.y,
-                  },
-                }
-              : d,
-        ),
-        freezeSim: true,
-      }));
+    .on('drag', (event, d) => {
+      const t = d3.zoomTransform(selection.node());
+      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      d.x = clamp(
+        event.x,
+        t.invertX(0) + d.r,
+        t.invertX(+selection.attr('width')) - d.r,
+      );
+      d.y = clamp(
+        event.y,
+        t.invertY(0) + d.r,
+        t.invertY(+selection.attr('height')) - d.r,
+      );
+      setState((state) => ({ ...state, keepData: true, freezeSim: true }));
     });
 
   let hmToolTip = d3.select('body .tooltip');
@@ -92,6 +86,17 @@ export const graph = (
     .attr('class', 'networkGraph')
     .attr('transform', transform);
 
+  // Bottom layers, created first so everything else (nodes, labels,
+  // added later as they come into view) is drawn on top: the selected
+  // node's star, then the links
+  const [starLayer, linkLayer] = ['star-layer', 'link-layer'].map((name) =>
+    networkGroup
+      .selectAll(`:scope > g.${name}`)
+      .data([null])
+      .join('g')
+      .attr('class', name),
+  );
+
   // if we don't have any nodes
   if (!nodes || nodes.length < 1) {
     // Remove the whole node groups (not just their circles): empty groups
@@ -105,22 +110,20 @@ export const graph = (
     return;
   }
 
-  //filter nodes to be those viewable with the current transform
+  // Draw only the nodes in view with the current transform: any part of
+  // the node (or its selection star, which reaches 12 px past it) inside
+  // the SVG, not just its center, so nodes don't vanish half-visible
+  const currentTransform = d3.zoomTransform(selection.node());
+  const viewWidth = +selection.attr('width');
+  const viewHeight = +selection.attr('height');
   const viewableNodes = nodes.filter((node) => {
-    const currentTransform = d3.zoomTransform(
-      selection.node(),
-    );
-    const nodePosition = currentTransform.apply([
-      node.x,
-      node.y,
-    ]);
-
-    // The node is visible if its position falls within the SVG view box
+    const [x, y] = currentTransform.apply([node.x, node.y]);
+    const reach = (node.r + 12) * currentTransform.k;
     return (
-      0 <= nodePosition[0] &&
-      nodePosition[0] <= selection.attr('width') &&
-      0 <= nodePosition[1] &&
-      nodePosition[1] <= selection.attr('height')
+      x + reach >= 0 &&
+      x - reach <= viewWidth &&
+      y + reach >= 0 &&
+      y - reach <= viewHeight
     );
   });
 
@@ -369,9 +372,9 @@ export const graph = (
           hmToolTip.html('');
         });
 
-  // Four-point star behind the selected node: drawn first in the group so
-  // the node (and links) sit on top and only the star's points show
-  networkGroup
+  // Four-point star behind the selected node: in the bottom layer so the
+  // node and links sit on top and only the star's points show
+  starLayer
     .selectAll('path.selected-star')
     .data(
       nodes.filter((d) => selectedIds.includes(d.id)),
@@ -379,7 +382,7 @@ export const graph = (
     )
     .join((enter) =>
       enter
-        .insert('path', ':first-child')
+        .append('path')
         .attr('class', 'selected-star'),
     )
     .attr('d', (d) => fourPointStar(d.r + 12, d.r * 0.6))
@@ -461,7 +464,7 @@ export const graph = (
     .attr('stop-color', (d) => d[0])
     .attr('stop-opacity', (d) => d[1]);
 
-  networkGroup
+  linkLayer
     .selectAll('path.links')
     .data(links)
     .join('path')
@@ -488,7 +491,7 @@ export const graph = (
     .attr('stroke-width', linkStrokeWidth)
     //.attr('marker-end', 'url(#arrowhead)')
     .attr('opacity', (d) =>
-      (hoveredCluster !== null &&
+      ((hoveredCluster !== null &&
         hoveredCluster !== undefined) ||
       (clickedCluster !== null &&
         clickedCluster !== undefined)
@@ -496,8 +499,14 @@ export const graph = (
           d.source.cluster === clickedCluster
           ? 1
           : 0.2
-        : 1,
+        : 1) * searchLinkFactor(d),
     );
+
+  // Gene search: fade whole node groups (multiplies with the cluster fade
+  // set on their circles)
+  networkGroup
+    .selectAll('g.nodeGroup')
+    .attr('opacity', (d) => (searchFaded(d) ? SEARCH_FADE : null));
 
   //transition code is based on https://vizhub.com/curran/parallel-coordinates-with-brushing?edit=files&file=parallelCoordinates.js
   const t = d3
@@ -544,5 +553,6 @@ export const graph = (
         .attr('text-anchor', 'end')
         .attr('dominant-baseline', 'hanging')
         .attr('font-size', textFontSize / transform.k)
+        .attr('fill-opacity', (d) => (searchFaded(d) ? SEARCH_FADE : null))
         .text((d) => d.text);
 };

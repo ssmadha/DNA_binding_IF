@@ -12,6 +12,7 @@ import {targetGraph} from './targetGraph.js';
 import {targetTable} from './targetTable.js';
 import {infoView} from './infoView.js';
 import {logSlider} from '../asif/logSlider.js';
+import {geneSuggest, wordAt} from './geneSuggest.js';
 
 const transcript_data = await loadTranscriptData()
 
@@ -26,15 +27,16 @@ const {
 // Height of the body figure + network graph row (px), set by dragging the
 // bar under it; remembered in this browser
 const VIEW_HEIGHT_DEFAULT = 420;
-const VIEW_HEIGHT_MIN = 360; // the organ list and node legend need this
+const VIEW_HEIGHT_MIN = 360; // the organ list, gene search and node legend need this
 const VIEW_HEIGHT_MAX = 1400;
 const VIEW_HEIGHT_KEY = 'tfGraphViewHeight';
 // The row may only grow until the drag bar (HANDLE_SPACE incl. margins) and
 // the bottom section's minimum height (styles.css .clicked-info-container)
-// still fit in the window; any taller and the bar ends up off-screen
-const HANDLE_SPACE = 20;
+// still fit in the window; any taller and the bar ends up off-screen.
+// With the bottom section hidden, the row fills the window down to the bar.
+const HANDLE_SPACE = 30;
 const BOTTOM_MIN = 260;
-const maxViewHeight = () => {
+const maxViewHeight = (bottom = BOTTOM_MIN) => {
   const view = document.querySelector('div.view-container');
   if (!view) return VIEW_HEIGHT_MAX;
   const top = view.getBoundingClientRect().top + window.scrollY;
@@ -42,9 +44,34 @@ const maxViewHeight = () => {
     VIEW_HEIGHT_MIN,
     Math.min(
       VIEW_HEIGHT_MAX,
-      Math.floor(window.innerHeight - top - HANDLE_SPACE - BOTTOM_MIN),
+      Math.floor(window.innerHeight - top - HANDLE_SPACE - bottom),
     ),
   );
+};
+// Gene search text -> set of upper-case terms (split on commas,
+// semicolons, whitespace and newlines)
+const parseGeneSearch = (text) =>
+  new Set(
+    (text ?? '')
+      .split(/[\s,;]+/)
+      .map((term) => term.trim().toUpperCase())
+      .filter(Boolean),
+  );
+
+// Names the gene search suggests: the genes in the current graph, or every
+// TF before an organ is picked (set on each render)
+const ALL_GENE_NAMES = [...new Set(asif_melted.map((d) => d['Gene Name']))];
+let searchCandidates = ALL_GENE_NAMES;
+
+// Whether the bottom section (gene table, targets, target graph) is
+// hidden; remembered in this browser
+const DETAILS_HIDDEN_KEY = 'tfGraphDetailsHidden';
+const savedDetailsHidden = () => {
+  try {
+    return localStorage.getItem(DETAILS_HIDDEN_KEY) === 'true';
+  } catch {
+    return false;
+  }
 };
 const clampViewHeight = (h) =>
   Math.round(Math.min(maxViewHeight(), Math.max(VIEW_HEIGHT_MIN, h)));
@@ -168,15 +195,23 @@ export const main = (container, { state, setState }) => {
     geneSearch,
     showUnconnected = false,
     viewHeight: savedHeight,
+    detailsHidden,
   } = state;
 
   if (savedHeight === undefined) {
-    setState((state) => ({ ...state, viewHeight: savedViewHeight() }));
+    setState((state) => ({
+      ...state,
+      viewHeight: savedViewHeight(),
+      detailsHidden: savedDetailsHidden(),
+    }));
     return;
   }
   // Drawn height: the chosen one, but no taller than the window allows
-  // (the window may be smaller than when it was chosen)
-  const viewHeight = clampViewHeight(savedHeight);
+  // (the window may be smaller than when it was chosen); all the room
+  // there is when the bottom section is hidden
+  const viewHeight = detailsHidden
+    ? maxViewHeight(0)
+    : clampViewHeight(savedHeight);
 
   if (filterLimit === undefined) {
     setState((state) => ({
@@ -215,6 +250,14 @@ export const main = (container, { state, setState }) => {
     .data([null])
     .join('div')
     .attr('class', 'menus-container row g-6');
+
+  // Empty space above the organ list, so the menus line up with the graph
+  menusContainer
+    .selectAll('div.menu-spacer')
+    .data([null])
+    .join('div')
+    .attr('class', 'menu-spacer col-auto')
+    .style('width', `${bodyWidth}px`);
 
   const filterRangeDiv = menusContainer
     .selectAll('div.filter-range-container')
@@ -256,42 +299,6 @@ export const main = (container, { state, setState }) => {
         freezeSim: false,
       })),
     );
-
-  const geneSearchDiv = menusContainer
-    .selectAll('div.gene-search-container')
-    .data([null])
-    .join('div')
-    .attr('class', 'gene-search-container col');
-
-  geneSearchDiv
-    .selectAll('label')
-    .data([null])
-    .join('label')
-    .attr('class', 'form-label')
-    .attr('for', 'geneSearch')
-    .text(`Gene Search:`);
-
-  geneSearchDiv
-    .selectAll('input')
-    .data([null])
-    .join('input')
-    .attr('type', 'text')
-    .attr('class', 'form-text')
-    .attr('id', 'geneSearch')
-    .on('input', (event) => {
-      const searchText = event.target.value;
-      if (searchText || searchText !== '') {
-        setState((state) => ({
-          ...state,
-          geneSearch: searchText,
-        }));
-      } else {
-        setState((state) => ({
-          ...state,
-          geneSearch: undefined,
-        }));
-      }
-    });
 
   // Switch: also show genes with no interactions among the shown genes
   const unconnectedDiv = menusContainer
@@ -400,24 +407,66 @@ export const main = (container, { state, setState }) => {
     .join('div')
     .attr('class', 'flex-row view-container');
 
-  // Drag bar right under the view row (inserted before the info section,
-  // whichever was created first)
-  containerSelection
-    .selectAll('div.view-resize-handle')
+  // Bar right under the view row (inserted before the info section,
+  // whichever was created first): drag handle + button that hides or shows
+  // the info section. The handle is hidden along with the section, since
+  // the row then fills the window.
+  const viewBar = containerSelection
+    .selectAll('div.view-bar')
     .data([null])
     .join((enter) =>
       enter
         .insert('div', 'div.clicked-info-container')
-        .attr('class', 'view-resize-handle')
-        .attr('title', 'Drag to change the graph height')
-        .call(viewResizeDrag),
-    );
+        .attr('class', 'view-bar')
+        .call((bar) =>
+          bar
+            .append('div')
+            .attr('class', 'view-resize-handle')
+            .attr('title', 'Drag to change the graph height')
+            .call(viewResizeDrag),
+        )
+        .call((bar) =>
+          bar
+            .append('button')
+            .attr('type', 'button')
+            .attr('class', 'details-toggle'),
+        ),
+    )
+    .classed('details-hidden', detailsHidden);
 
+  viewBar
+    .select('button.details-toggle')
+    .text(detailsHidden ? 'Show details ▴' : 'Hide details ▾')
+    .attr(
+      'title',
+      detailsHidden
+        ? 'Show the gene and target tables under the graph'
+        : 'Hide the gene and target tables and make the graph taller',
+    )
+    // Re-runs the layout from the current positions, to fit the new height
+    .on('click', () => {
+      try {
+        localStorage.setItem(DETAILS_HIDDEN_KEY, !detailsHidden);
+      } catch {}
+      setState((s) => ({
+        ...s,
+        detailsHidden: !detailsHidden,
+        keepData: true,
+        freezeSim: false,
+      }));
+    });
+
+  // The organ column starts at the top of the menus row (the menus leave
+  // that corner empty, see menu-spacer), so it's taller than the graph row
+  // by the menus' height
+  const bodyLift = menusContainer.node().offsetHeight;
+  const bodyColumnHeight = bodyHeight + bodyLift;
   const bodyGroup = viewDiv
     .selectAll('div.body')
     .data([null])
     .join('div')
-    .attr('class', 'body');
+    .attr('class', 'body')
+    .style('margin-top', `${-bodyLift}px`);
 
   const bodySVG = bodyGroup
     .selectAll('svg.body')
@@ -425,7 +474,7 @@ export const main = (container, { state, setState }) => {
     .join('svg')
     .attr('class', 'body')
     .attr('width', bodyWidth)
-    .attr('height', bodyHeight)
+    .attr('height', bodyColumnHeight)
     //.attr('preserveAspectRatio', 'none')
     .style('background', null);
 
@@ -433,7 +482,7 @@ export const main = (container, { state, setState }) => {
     bodyData,
     organDict,
     width: bodyWidth,
-    height: bodyHeight,
+    height: bodyColumnHeight,
     legendLabel: 'Organ',
     legendLabelFontSize: 22,
     legendX: 15,
@@ -449,6 +498,60 @@ export const main = (container, { state, setState }) => {
     hoveredOrgan,
     setHoveredOrgan,
   });
+
+  // Gene search box under the organ list, as wide as the list and filling
+  // the rest of the row's height (the body figure is to its right)
+  const legendBox = bodySVG.select('g.legend').node().getBBox();
+  const searchTop = Math.ceil(25 + legendBox.y + legendBox.height + 12);
+  const geneSearchDiv = bodyGroup
+    .selectAll('div.gene-search-container')
+    .data([null])
+    .join((enter) =>
+      enter
+        .append('div')
+        .attr('class', 'gene-search-container')
+        .call((div) =>
+          div
+            .append('label')
+            .attr('class', 'form-label')
+            .attr('for', 'geneSearch')
+            .text('Gene search'),
+        )
+        .call((div) =>
+          div
+            .append('textarea')
+            .attr('class', 'form-control form-control-sm')
+            .attr('id', 'geneSearch')
+            .attr('spellcheck', 'false')
+            .attr('placeholder', 'Gene names or Ensembl IDs, one per line or comma-separated')
+            .on('input', (event) =>
+              setState((state) => ({
+                ...state,
+                geneSearch: event.target.value,
+                keepData: true,
+                freezeSim: true,
+              })),
+            )
+            // The note skips the word being typed; count it once the box
+            // loses focus
+            .on('blur', () =>
+              setState((state) => ({ ...state, keepData: true, freezeSim: true })),
+            ),
+        )
+        .call((div) => div.append('div').attr('class', 'gene-search-note'))
+        // .each, not .call: runs only for a newly created box (.call would
+        // also run on later renders, with an empty selection)
+        .each(function () {
+          const list = document.createElement('div');
+          list.className = 'gene-suggestions';
+          this.appendChild(list);
+          geneSuggest(this.querySelector('textarea'), list, () => searchCandidates);
+        }),
+    )
+    .style('top', `${searchTop}px`)
+    .style('left', '15px')
+    .style('width', `${legendBox.x + legendBox.width}px`)
+    .style('height', `${bodyColumnHeight - searchTop - 5}px`);
 
   if (!keepData) {
     if (clickedOrgan) {
@@ -549,35 +652,51 @@ export const main = (container, { state, setState }) => {
     : [];
 
   if (!freezeSim && clickedOrgan) {
-    simulate({
+    const box = simulate({
       nodes: filteredNodes,
       links,
-      netGraphWidth,
-      netGraphHeight,
-      simMinX,
-      simMaxX,
-      simMinY,
-      simMaxY,
-      linkDistance: 30,
-      linkStrength: 0.9,
-      linkIterations: 10,
-      manyBodyStrength: -150,
-      manyBodyMinDist: 1,
-      manyBodyMaxDist: (d) => d.r + 60,
-      collideRadius: (d) => d.r + 15,
+      linkGap: 12,
+      linkIterations: 2,
+      manyBodyStrength: -100,
+      manyBodyMaxDist: 150,
+      collidePadding: 3,
+      collideIterations: 2,
+      gravity: 0.03,
+      aspect: netGraphWidth / netGraphHeight,
+      velocityDecay: 0.4,
+      componentPadding: 6,
       centerX: netGraphWidth / 2,
       centerY: netGraphHeight / 2,
-      centerStrength: 0.6,
-      strengthXY: 0.5,
-      velocityDecay: 0.8,
     });
+    // Zoom so the whole layout fits the view (never zoom in past 1), and
+    // keep d3's zoom state on the SVG in step with state.transform
+    if (box) {
+      const margin = 10;
+      const k = Math.min(
+        1,
+        (netGraphWidth - 2 * margin) / (box.x1 - box.x0),
+        (netGraphHeight - 2 * margin) / (box.y1 - box.y0),
+      );
+      const fit = d3.zoomIdentity
+        .translate(netGraphWidth / 2, netGraphHeight / 2)
+        .scale(k)
+        .translate(-(box.x0 + box.x1) / 2, -(box.y0 + box.y1) / 2);
+      graphSvg.property('__zoom', fit);
+      setState((state) => ({
+        ...state,
+        transform: fit,
+        keepData: true,
+        freezeSim: true,
+      }));
+      return;
+    }
   }
   //graphSvg.attr('transform', transform);
 
   //zoom code from https://vizhub.com/curran/d6f1170765c84a498caa6ea11403e3be
   const zoomBehavior = d3
     .zoom()
-    .scaleExtent([0.75, 15])
+    .scaleExtent([0.2, 15])
     .on('zoom', (event) => {
       setState((state) => ({
         ...state,
@@ -628,16 +747,44 @@ export const main = (container, { state, setState }) => {
   graphSvg.call(zoomBehavior);
 
   //console.log(nodes);
+  // Gene search: highlight the listed genes, matched by exact name or
+  // Ensembl ID (any case), among the nodes shown (so it follows the
+  // unconnected switch and the expression limit); the rest are faded.
+  // List the ones not found.
+  searchCandidates = nodes ? filteredNodes.map((d) => d.text) : ALL_GENE_NAMES;
+  const searchTerms = parseGeneSearch(geneSearch);
+  const matchesSearch = (d) =>
+    searchTerms.has(d.text.toUpperCase()) || searchTerms.has(d.id.toUpperCase());
+  const searchedNodes = searchTerms.size ? filteredNodes.filter(matchesSearch) : [];
+  let searchNote = '';
+  if (searchTerms.size && nodes) {
+    const found = new Set(
+      searchedNodes.flatMap((d) => [d.text.toUpperCase(), d.id.toUpperCase()]),
+    );
+    // Leave out the word still being typed (at the cursor while the box has
+    // focus) unless it already matches; the box redraws on blur to count it
+    const box = document.getElementById('geneSearch');
+    const typing =
+      document.activeElement === box
+        ? wordAt(box.value, box.selectionStart).word.toUpperCase()
+        : '';
+    const counted = [...searchTerms].filter(
+      (term) => found.has(term) || term !== typing,
+    );
+    const missing = counted.filter((term) => !found.has(term));
+    searchNote = counted.length
+      ? `${counted.length - missing.length} of ${counted.length} found` +
+        (missing.length ? `; not in this graph: ${missing.join(', ')}` : '')
+      : '';
+  }
+  geneSearchDiv.select('div.gene-search-note').text(searchNote);
+
   graph(graphSvg, {
-    // Search within the nodes shown (so it follows the unconnected switch)
-    nodes: geneSearch
-      ? filteredNodes.filter((d) =>
-          d.text
-            .toLowerCase()
-            .includes(geneSearch.toLowerCase()),
-        )
-      : filteredNodes,
+    nodes: filteredNodes,
     links,
+    searchIds: searchTerms.size
+      ? new Set(searchedNodes.map((d) => d.id))
+      : null,
     packData,
     nodeStrokeWidth: 3,
     linkStrokeWidth: 2.5,
@@ -694,7 +841,8 @@ export const main = (container, { state, setState }) => {
     .selectAll('div.clicked-info-container')
     .data([null])
     .join('div')
-    .attr('class', 'flex-row clicked-info-container');
+    .attr('class', 'flex-row clicked-info-container')
+    .classed('is-hidden', detailsHidden);
 
   // Left to right: gene/transcript table, targets table, target graph
   const infoDiv = clickedInfoDiv
@@ -749,6 +897,12 @@ export const main = (container, { state, setState }) => {
       onSelectGene: (id) =>
         setClickedNode(filteredNodes.find((d) => d.id === id)),
     });
+  }
+
+  // With the bottom section hidden, the row's room is only known once the
+  // row is on the page (the first draw fell back to the maximum): redraw
+  if (detailsHidden && viewHeight !== maxViewHeight(0)) {
+    setState((s) => ({ ...s, keepData: true, freezeSim: true }));
   }
 };
 
