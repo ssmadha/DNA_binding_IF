@@ -46,6 +46,9 @@ CLUSTER_DPI = 300
 MAX_PDF_INCHES = 200
 MAX_PNG_PIXELS = 65000
 
+# Genes plotted on their own as single heatmap rows (by gene name)
+SINGLE_GENES = ["TMED5", "F9", "GORASP1", "CNBD2", "PSPN"]
+
 
 # ============================================================
 # File paths
@@ -276,23 +279,35 @@ label_rows = centres.copy()
 for i in range(1, len(label_rows)):
     label_rows[i] = max(label_rows[i], label_rows[i - 1] + min_gap_rows)
 
+# Each label is the cluster number and its gene count
+cluster_labels = [
+    f"{cluster + 1} (n = {end - start:,})"
+    for cluster, start, end in zip(shown_gene_clusters[starts], starts, ends)
+]
+for label in cluster_labels:
+    print(f"Gene cluster {label}")
+
 strip_transform = ax_gene_strip.get_yaxis_transform()
-for cluster, centre, label_row in zip(
-    shown_gene_clusters[starts], centres, label_rows
-):
+for label, centre, label_row in zip(cluster_labels, centres, label_rows):
     ax_gene_strip.annotate(
-        str(cluster + 1),
+        label,
         xy=(0, centre),
         xycoords=strip_transform,
         xytext=(-1.2, label_row),
         textcoords=strip_transform,
         ha="right",
         va="center",
-        arrowprops=dict(arrowstyle="-", linewidth=0.8, shrinkA=2, shrinkB=0)
+        # Start the leader line at the right end of the label, not its
+        # middle, so it doesn't cross the label text
+        arrowprops=dict(
+            arrowstyle="-", linewidth=0.8, shrinkA=2, shrinkB=0, relpos=(1, 0.5)
+        )
     )
+# Pad the axis title past the longest cluster label (about 0.6 em per
+# character, plus the gap between the labels and the strip)
 ax_gene_strip.set_ylabel(
     f"Genes (n = {n_rows:,}), k-means clusters",
-    labelpad=3 * FONT_SIZE
+    labelpad=FONT_SIZE * (2 + 0.6 * max(len(label) for label in cluster_labels))
 )
 
 # Tissue cluster strip on top, with the tissue names above it
@@ -372,21 +387,24 @@ if not PLOT_LOWEST_CLUSTER_ALONE:
     # Clusters are ranked by mean ASIF, so the last one is the lowest
     clusters_to_plot = range(n_gene_clusters - 1)
 
-def plot_cluster_heatmap(cluster_values, file_stem):
-    """Heatmap of one gene cluster with gene names and the tissue strip."""
+def plot_cluster_heatmap(cluster_values, file_stem, show_tissues=True):
+    """Heatmap of one gene cluster with gene names and the tissue strip.
+
+    show_tissues=False leaves out the tissue cluster strip and the tissue
+    names, so only the gene rows and gene names are drawn.
+    """
     n_cluster_genes = len(cluster_values)
 
     # Lay the axes out in inches: tissue strip on top, then one
     # CLUSTER_ROW_INCHES row per gene; labels sit outside and are kept by
     # bbox_inches="tight"
-    strip_h = 0.3
-    gap = 0.05
+    strip_h = 0.3 if show_tissues else 0
+    gap = 0.05 if show_tissues else 0
     heatmap_h = n_cluster_genes * CLUSTER_ROW_INCHES
     fig_h = heatmap_h + gap + strip_h
     fig = plt.figure(figsize=(CLUSTER_FIG_WIDTH, fig_h))
 
     ax_heatmap = fig.add_axes([0, 0, 1, heatmap_h / fig_h])
-    ax_strip = fig.add_axes([0, (heatmap_h + gap) / fig_h, 1, strip_h / fig_h])
 
     ax_heatmap.imshow(
         cluster_values.to_numpy(),
@@ -404,30 +422,37 @@ def plot_cluster_heatmap(cluster_values, file_stem):
         fontsize=CLUSTER_GENE_FONT_SIZE
     )
 
-    ax_strip.imshow(
-        tissue_clusters[tissue_order][None, :],
-        aspect="auto",
-        interpolation="nearest",
-        cmap=cluster_cmap(n_tissue_clusters),
-        vmin=-0.5,
-        vmax=n_tissue_clusters - 0.5
-    )
-    ax_strip.set_yticks([])
-    ax_strip.set_xticks(range(n_cols))
-    ax_strip.set_xticklabels(cluster_values.columns, rotation=90)
-    ax_strip.xaxis.set_ticks_position("top")
+    if show_tissues:
+        ax_strip = fig.add_axes(
+            [0, (heatmap_h + gap) / fig_h, 1, strip_h / fig_h]
+        )
+        ax_strip.imshow(
+            tissue_clusters[tissue_order][None, :],
+            aspect="auto",
+            interpolation="nearest",
+            cmap=cluster_cmap(n_tissue_clusters),
+            vmin=-0.5,
+            vmax=n_tissue_clusters - 0.5
+        )
+        ax_strip.set_yticks([])
+        ax_strip.set_xticks(range(n_cols))
+        ax_strip.set_xticklabels(cluster_values.columns, rotation=90)
+        ax_strip.xaxis.set_ticks_position("top")
+    else:
+        ax_heatmap.set_xticks([])
 
     # Tissue names add about 2 in above and below the heatmap
-    dpi = min(CLUSTER_DPI, int(MAX_PNG_PIXELS / (fig_h + 4)))
+    total_h = fig_h + (4 if show_tissues else 0)
+    dpi = min(CLUSTER_DPI, int(MAX_PNG_PIXELS / total_h))
     fig.savefig(f"{file_stem}.png", dpi=dpi, bbox_inches="tight")
-    if fig_h + 4 <= MAX_PDF_INCHES:
+    if total_h <= MAX_PDF_INCHES:
         fig.savefig(f"{file_stem}.pdf", bbox_inches="tight")
     plt.close(fig)
 
     print(
         f"{os.path.basename(file_stem)}: {n_cluster_genes:,} genes, "
-        f"{fig_h + 4:.0f} in tall, PNG at {dpi} dpi"
-        + ("" if fig_h + 4 <= MAX_PDF_INCHES else ", no PDF")
+        f"{total_h:.1f} in tall, PNG at {dpi} dpi"
+        + ("" if total_h <= MAX_PDF_INCHES else ", no PDF")
     )
 
 
@@ -439,4 +464,23 @@ for cluster in clusters_to_plot:
     plot_cluster_heatmap(
         cluster_values.head(CLUSTER_TOP_N),
         f"{file_stem}_top{CLUSTER_TOP_N}"
+    )
+
+
+# ============================================================
+# 8. Single genes, one heatmap row each
+# ============================================================
+
+single_gene_dir = os.path.join(output_dir, "single_genes")
+os.makedirs(single_gene_dir, exist_ok=True)
+
+for name in SINGLE_GENES:
+    gene_ids = [g for g in clustered_values.index if gene_names.get(g) == name]
+    if len(gene_ids) != 1:
+        print(f"Skipping {name}: {len(gene_ids)} matching genes in the ASIF table")
+        continue
+    plot_cluster_heatmap(
+        clustered_values.loc[gene_ids],
+        os.path.join(single_gene_dir, f"PPI_ASIF_{name}"),
+        show_tissues=False
     )
