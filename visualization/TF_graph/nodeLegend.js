@@ -20,8 +20,14 @@ export const nodeLegend = (
     colorNumber,
     legendSpacing,
     sizeNumber,
-    sizeSpacing,
-    sizePadding,
+    sizeSpacing, // gap between the edges of neighboring sizes
+    sizeLabelSpacing = 18, // minimum distance between their labels
+    sizePadding, // gap between the sizes and their labels
+    sizeLabelWidth = 30, // room kept for the widest label ("1000")
+    // Zoomed in, genes are squares of the circle's area: show squares
+    squares = false,
+    // Current zoom: the sizes are drawn as large as the genes on screen
+    zoom = 1,
   },
 ) => {
   const colorGroup = selection
@@ -100,10 +106,55 @@ export const nodeLegend = (
   // power just under the lowest value (e.g. 1 when the lowest is 1.02) is
   // kept; it gets the smallest size, like those values.
   const [lo, hi] = sizeScale.domain();
-  const sizeTicks = d3
+  const allTicks = d3
     .range(Math.ceil(Math.log10(lo / 1.5)), Math.floor(Math.log10(hi)) + 1)
-    .map((p) => +(10 ** p).toPrecision(1))
+    .map((p) => +(10 ** p).toPrecision(1));
+
+  // Sizes as drawn on screen at the current zoom
+  const radius = (d) => sizeScale(d) * zoom;
+
+  // Each size below the last with a sizeSpacing gap between their edges
+  // (but labels at least sizeLabelSpacing apart). The first one sits far
+  // enough below the "Expression" heading (baseline at 0, plus room for
+  // its descenders) that a large one doesn't overlap it.
+  const headingGap = 12;
+  const positions = (ticks) =>
+    ticks.reduce((ys, tick, i) => {
+      ys.push(
+        i === 0
+          ? Math.max(legendPadding, headingGap + radius(tick))
+          : ys[i - 1] +
+              Math.max(
+                sizeLabelSpacing,
+                radius(ticks[i - 1]) + radius(tick) + sizeSpacing,
+              ),
+      );
+      return ys;
+    }, []);
+
+  // Keep the sizes that fit: no wider than the column leaves room for
+  // (beside the labels), at most sizeNumber of the largest, and dropping
+  // the largest until the list fits the height. Always at least the
+  // smallest, even zoomed in so far that it doesn't fit.
+  const sizeTop = legendY + colorHeight + legendSpacing;
+  const maxRadius =
+    (+selection.attr('width') - legendX - sizePadding - sizeLabelWidth) / 2;
+  let sizeTicks = allTicks
+    .filter((d) => radius(d) <= maxRadius)
     .slice(-sizeNumber);
+  const fitsHeight = (ticks) => {
+    const ys = positions(ticks);
+    const last = ticks.length - 1;
+    return sizeTop + ys[last] + radius(ticks[last]) <= +selection.attr('height');
+  };
+  while (sizeTicks.length > 1 && !fitsHeight(sizeTicks)) {
+    sizeTicks = sizeTicks.slice(0, -1);
+  }
+  if (!sizeTicks.length) sizeTicks = allTicks.slice(0, 1);
+  const sizeY = positions(sizeTicks);
+
+  // One column, centered on the widest size shown; labels to its right
+  const columnRadius = d3.max(sizeTicks, radius) ?? 0;
 
   sizeGroup
     .selectAll('g.size-ticks')
@@ -114,26 +165,34 @@ export const nodeLegend = (
         .attr('class', 'tick')
         .call((selection) => {
           selection.append('text');
-          selection.append('circle');
         }),
     )
     .attr('class', 'size-ticks')
-    .attr(
-      'transform',
-      (d, i) =>
-        `translate(15, ${legendPadding + i * sizeSpacing})`,
-    )
+    .attr('transform', (d, i) => `translate(${columnRadius}, ${sizeY[i]})`)
     .call((selection) => {
       selection
-        .select('circle')
+        .selectAll('circle')
+        .data((d) => (squares ? [] : [d]))
+        .join('circle')
         .attr('cx', 0)
         .attr('cy', 0)
-        .attr('r', (d) => sizeScale(d));
+        .attr('r', radius);
+
+      // same area as the circle: side r * sqrt(pi), centered
+      const half = (d) => (radius(d) * Math.sqrt(Math.PI)) / 2;
+      selection
+        .selectAll('rect')
+        .data((d) => (squares ? [d] : []))
+        .join('rect')
+        .attr('x', (d) => -half(d))
+        .attr('y', (d) => -half(d))
+        .attr('width', (d) => 2 * half(d))
+        .attr('height', (d) => 2 * half(d));
 
       selection
         .select('text')
         .text(d3.format('~g'))
-        .attr('x', sizePadding)
+        .attr('x', columnRadius + sizePadding)
         .attr('y', 0)
         .attr('dominant-baseline', 'middle')
         .attr('font-size', legendFontSize);

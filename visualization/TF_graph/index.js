@@ -705,10 +705,11 @@ export const main = (container, { state, setState }) => {
       }));
     });
 
+  // Select a gene, or (null) clear the selection
   const setClickedNode = (clickedNode) => {
     setState((state) => ({
       ...state,
-      clickedNodes: [clickedNode],
+      clickedNodes: clickedNode ? [clickedNode] : null,
       keepData: true,
       freezeSim: true,
     }));
@@ -826,13 +827,17 @@ export const main = (container, { state, setState }) => {
       legendFontSize: 12,
       colorNumber: 100,
       colorPadding: 15,
-      colorHeight: 180,
+      // shorter color bar (ticks every 0.2) leaves room to space the
+      // expression sizes so the largest don't touch
+      colorHeight: 140,
       colorWidth: 20,
-      colorTickNumber: 8,
-      legendSpacing: 35,
+      colorTickNumber: 5,
+      legendSpacing: 42,
       sizeNumber: 4,
-      sizeSpacing: 28,
-      sizePadding: 17,
+      sizeSpacing: 6,
+      sizePadding: 6,
+      squares: !!transform && transform.k > zoomNameLimit,
+      zoom: transform?.k ?? 1,
     });
   }
 
@@ -897,6 +902,13 @@ export const main = (container, { state, setState }) => {
       onSelectGene: (id) =>
         setClickedNode(filteredNodes.find((d) => d.id === id)),
     });
+  } else {
+    // Nothing selected (e.g. the graph background was clicked): empty the
+    // gene table, targets and target graph (and the gene table's cache
+    // key, or picking the same gene again would skip rebuilding it)
+    [infoDiv, targetTableDiv, targetDiv].forEach((div) =>
+      div.attr('data-key', null).selectAll('*').remove(),
+    );
   }
 
   // With the bottom section hidden, the row's room is only known once the

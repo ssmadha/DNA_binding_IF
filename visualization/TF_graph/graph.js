@@ -38,6 +38,9 @@ export const graph = (
   const searchLinkFactor = (d) =>
     [1, 0.35, SEARCH_FADE][searchFaded(d.source) + searchFaded(d.target)];
 
+  // Zoomed-in squares have the same area as the circle: side r * sqrt(pi)
+  const halfSide = (d) => (d.r * Math.sqrt(Math.PI)) / 2;
+
   // Drag moves the node object itself, which the links share, so lines
   // and later layouts follow it (copying it, as before, left the links and
   // the layout on the old copy). The node is kept fully inside the
@@ -77,7 +80,10 @@ export const graph = (
     .attr('class', 'background')
     .attr('width', '100%')
     .attr('height', '100%')
-    .attr('fill', '#FFFFFF');
+    .attr('fill', '#FFFFFF')
+    // Clicking the background clears the selected gene (a pan doesn't
+    // count: d3.zoom swallows the click that ends a drag)
+    .on('click', () => setClickedNode(null));
 
   const networkGroup = selection
     .selectAll('g.networkGraph')
@@ -127,250 +133,110 @@ export const graph = (
     );
   });
 
-  const viewablePacks = {};
-  viewableNodes.forEach((node) => {
-    const thisPack = d3
-      .pack()
-      .size([node.r * 2, node.r * 2])(packData[node.id]);
-    thisPack.x = node.x;
-    thisPack.y = node.y;
-    //thisPack.r = node.r;
-    // thisPack.descendants().forEach((child) => {
-    //   child.x = child.x + node.x;
-    //   child.y = child.y + node.y;
-    // });
-    viewablePacks[node.id] = thisPack;
-  });
+  // Zoomed out: each gene is a circle colored by its ASIF. Zoomed in: a
+  // gray square of the same area holding a treemap of its transcripts
+  // (tile area = expression, color = transcript ASIF).
+  const zoomedIn = !!transform && transform.k > zoomNameLimit;
+  const clusterOpacity = (d) =>
+    (hoveredCluster !== null && hoveredCluster !== undefined) ||
+    (clickedCluster !== null && clickedCluster !== undefined)
+      ? d.cluster === hoveredCluster || d.cluster === clickedCluster
+        ? 1
+        : 0.2
+      : 1;
 
-  !transform || transform.k <= zoomNameLimit
-    ? networkGroup
-        .selectAll('g.nodeGroup')
-        .data(viewableNodes, (d) => d.id)
-        .join(
-          (enter) => {
-            const nodeGroup = enter
-              .append('g')
-              .attr('class', 'nodeGroup');
+  // Treemap tiles of a gene's square, relative to its top-left corner,
+  // inside the square's border
+  const treemapTiles = (node) => {
+    const root = packData[node.id];
+    if (!root || !root.children) return [];
+    const inner = Math.max(halfSide(node) * 2 - nodeStrokeWidth, 0);
+    d3.treemap().size([inner, inner]).round(false)(root);
+    // zero-expression transcripts get no area (their 1 px outline would
+    // still show as a dot)
+    return root.leaves().filter((tile) => tile.x1 > tile.x0 && tile.y1 > tile.y0);
+  };
 
-            nodeGroup.selectAll('circle').remove();
-            nodeGroup
-              .append('circle')
-              .attr('class', 'nodes')
-              .attr('cx', (d) => d.x)
-              .attr('cy', (d) => d.y)
-              .attr('r', (d) => d.r)
-              .attr('fill', (d) => d.fill)
-              .attr('stroke', (d) => d.stroke)
-              .attr('opacity', (d) =>
-                (hoveredCluster !== null &&
-                  hoveredCluster !== undefined) ||
-                (clickedCluster !== null &&
-                  clickedCluster !== undefined)
-                  ? d.cluster === hoveredCluster ||
-                    d.cluster === clickedCluster
-                    ? 1
-                    : 0.2
-                  : 1,
-              )
-              .on('click', (event, d) => {
-                setClickedNode(d);
-              });
+  const nodeGroups = networkGroup
+    .selectAll('g.nodeGroup')
+    .data(viewableNodes, (d) => d.id)
+    .join((enter) => enter.append('g').attr('class', 'nodeGroup'))
+    .attr('stroke-width', nodeStrokeWidth)
+    // Cluster highlight x gene search fade
+    .attr('opacity', (d) => {
+      const opacity = clusterOpacity(d) * (searchFaded(d) ? SEARCH_FADE : 1);
+      return opacity === 1 ? null : opacity;
+    })
+    .style('cursor', 'pointer')
+    // Drag nodes at every zoom level. A drag doesn't count as a click, so
+    // it doesn't select the node.
+    .call(dragBehavior)
+    .on('click', (event, d) => setClickedNode(d))
+    .on('mouseover', function (event, d) {
+      hmToolTip.transition().duration(300).style('opacity', 0.9);
+      hmToolTip
+        .html(`ID: ${d.id} <br>Name: ${d.text}`)
+        .style('position', 'fixed')
+        .style('left', event.pageX + 10 + 'px')
+        .style('top', event.pageY + 10 + 'px')
+        .style('background', '#DDDDDD');
+    })
+    .on('mouseout', function () {
+      hmToolTip.transition().duration(500).style('opacity', 0);
+      hmToolTip.html('');
+    });
 
-            return nodeGroup;
-          },
-          (update) => {
-            update.selectAll('circle.descendants').remove();
+  nodeGroups
+    .selectAll('circle.nodes')
+    .data((d) => (zoomedIn ? [] : [d]))
+    .join('circle')
+    .attr('class', 'nodes')
+    .attr('cx', (d) => d.x)
+    .attr('cy', (d) => d.y)
+    .attr('r', (d) => d.r)
+    .attr('fill', (d) => d.fill)
+    .attr('stroke', (d) => d.stroke);
 
-            return update
-              .select('circle.nodes')
-              .attr('cx', (d) => d.x)
-              .attr('cy', (d) => d.y)
-              .attr('r', (d) => d.r)
-              .attr('fill', (d) => d.fill)
-              .attr('opacity', (d) =>
-                (hoveredCluster !== null &&
-                  hoveredCluster !== undefined) ||
-                (clickedCluster !== null &&
-                  clickedCluster !== undefined)
-                  ? d.cluster === hoveredCluster ||
-                    d.cluster === clickedCluster
-                    ? 1
-                    : 0.2
-                  : 1,
-              );
-          },
-          (exit) => exit.remove(),
-        )
-        .attr('stroke-width', nodeStrokeWidth)
-        // Drag nodes at every zoom level (this was commented out, so only
-        // the zoomed-in view below could drag). A drag doesn't count as a
-        // click, so it doesn't select the node.
-        .call(dragBehavior)
-        .on('mouseover', function (event, d) {
-          const [pointerX, pointerY] = d3.pointer(event);
-          hmToolTip
-            .transition()
-            .duration(400)
-            .style('opacity', 0.9);
-          hmToolTip
-            .html(
-              `ID: ${d.id} <br>
-        Name: ${d.text}`,
-            )
-            .style('position', 'fixed')
-            .style('left', event.pageX + 10 + 'px')
-            .style('top', event.pageY + 10 + 'px')
-            .style('background', '#DDDDDD');
-        })
-        .on('mouseout', function () {
-          hmToolTip
-            .transition()
-            .duration(500)
-            .style('opacity', 0);
-          hmToolTip.html('');
-        })
-        .style('cursor', 'pointer')
-    : networkGroup
-        .selectAll('g.nodeGroup')
-        .data(viewableNodes, (d) => d.id)
-        .join(
-          (enter) => {
-            const nodeGroup = enter
-              .append('g')
-              .attr('class', 'nodeGroup');
+  // The square first, so its tiles are drawn on top of it
+  nodeGroups
+    .selectAll('rect.nodes')
+    .data((d) => (zoomedIn ? [d] : []))
+    .join('rect')
+    .attr('class', 'nodes')
+    .attr('x', (d) => d.x - halfSide(d))
+    .attr('y', (d) => d.y - halfSide(d))
+    .attr('width', (d) => halfSide(d) * 2)
+    .attr('height', (d) => halfSide(d) * 2)
+    .attr('fill', '#777777')
+    .attr('stroke', (d) => d.stroke);
 
-            nodeGroup.selectAll('circle').remove();
-
-            nodeGroup
-              .append('circle')
-              .attr('class', 'nodes')
-              .attr('cx', (d) => viewablePacks[d.id].x)
-              .attr('cy', (d) => viewablePacks[d.id].y)
-              .attr('r', (d) => viewablePacks[d.id].r)
-              .attr('fill', '#777777')
-              .attr('stroke', (d) => d.stroke);
-
-            //add the descendants of viewablePacks[d.id]
-            nodeGroup
-              .selectAll('circle.descendants')
-              .data(
-                (d) => viewablePacks[d.id].children,
-                (d) => d.id,
-              )
-              .join('circle')
-              .attr('class', 'descendants')
-              .attr(
-                'cx',
-                (d) => d.parent.x + d.x - d.parent.r,
-              )
-              .attr(
-                'cy',
-                (d) => d.parent.y + d.y - d.parent.r,
-              )
-              .attr('r', (d) => d.r)
-              .attr('fill', (d) => d.data.fill)
-              .attr('stroke', (d) => d.stroke)
-              .attr('opacity', (d) =>
-                (hoveredCluster !== null &&
-                  hoveredCluster !== undefined) ||
-                (clickedCluster !== null &&
-                  clickedCluster !== undefined)
-                  ? d.parent.cluster === hoveredCluster ||
-                    d.parent.cluster === clickedCluster
-                    ? 1
-                    : 0.2
-                  : 1,
-              );
-
-            return nodeGroup;
-          },
-          (update) => {
-            update
-              .select('circle.nodes')
-              .attr('cx', (d) => viewablePacks[d.id].x)
-              .attr('cy', (d) => viewablePacks[d.id].y)
-              .attr('r', (d) => viewablePacks[d.id].r)
-              .attr('fill', '#777777')
-              .attr('stroke', (d) => d.stroke)
-              .attr('opacity', (d) =>
-                (hoveredCluster !== null &&
-                  hoveredCluster !== undefined) ||
-                (clickedCluster !== null &&
-                  clickedCluster !== undefined)
-                  ? d.cluster === hoveredCluster ||
-                    d.cluster === clickedCluster
-                    ? 1
-                    : 0.2
-                  : 1,
-              )
-              .call(dragBehavior)
-              .style('cursor', 'pointer');
-
-            update
-              .selectAll('circle.descendants')
-              .data(
-                (d) => viewablePacks[d.id].children,
-                (d) => d.id,
-              )
-              .join('circle')
-              .attr('class', 'descendants')
-              .attr(
-                'cx',
-                (d) => d.parent.x + d.x - d.parent.r,
-              )
-              .attr(
-                'cy',
-                (d) => d.parent.y + d.y - d.parent.r,
-              )
-              .attr('r', (d) => d.r)
-              .attr('fill', (d) => d.data.fill)
-              .attr('stroke', (d) => d.stroke)
-              .attr('opacity', (d) =>
-                (hoveredCluster !== null &&
-                  hoveredCluster !== undefined) ||
-                (clickedCluster !== null &&
-                  clickedCluster !== undefined)
-                  ? d.cluster === hoveredCluster ||
-                    d.cluster === clickedCluster
-                    ? 1
-                    : 0.2
-                  : 1,
-              );
-
-            return update;
-          },
-          (exit) => exit.remove(),
-        )
-        .attr('stroke-width', nodeStrokeWidth)
-        .style('cursor', 'pointer')
-        .call(dragBehavior)
-        .on('click', (event, d) => {
-          //event.originalEvent.stopPropogation();
-          setClickedNode(d);
-        })
-        .on('mouseover', function (event, d) {
-          const [pointerX, pointerY] = d3.pointer(event);
-          hmToolTip
-            .transition()
-            .duration(200)
-            .style('opacity', 0.9);
-          hmToolTip
-            .html(
-              `ID: ${d.id} <br>
-        Name: ${d.text}`,
-            )
-            .style('position', 'fixed')
-            .style('left', event.pageX + 10 + 'px')
-            .style('top', event.pageY + 10 + 'px')
-            .style('background', '#DDDDDD');
-        })
-        .on('mouseout', function () {
-          hmToolTip
-            .transition()
-            .duration(500)
-            .style('opacity', 0);
-          hmToolTip.html('');
-        });
+  nodeGroups
+    .selectAll('rect.descendants')
+    .data(
+      (d) =>
+        zoomedIn
+          ? treemapTiles(d).map((tile) => ({
+              x: d.x - halfSide(d) + nodeStrokeWidth / 2 + tile.x0,
+              y: d.y - halfSide(d) + nodeStrokeWidth / 2 + tile.y0,
+              width: tile.x1 - tile.x0,
+              height: tile.y1 - tile.y0,
+              fill: tile.data.fill,
+              id: tile.data.Transcript,
+            }))
+          : [],
+      (tile) => tile.id,
+    )
+    .join('rect')
+    .attr('class', 'descendants')
+    .attr('x', (tile) => tile.x)
+    .attr('y', (tile) => tile.y)
+    .attr('width', (tile) => tile.width)
+    .attr('height', (tile) => tile.height)
+    .attr('fill', (tile) => tile.fill)
+    // thin white lines between tiles, 1 px at any zoom
+    .attr('stroke', '#ffffff')
+    .attr('stroke-width', 1)
+    .attr('vector-effect', 'non-scaling-stroke');
 
   // Four-point star behind the selected node: in the bottom layer so the
   // node and links sit on top and only the star's points show
@@ -410,20 +276,30 @@ export const graph = (
     .attr('d', 'M0,1 L0,9 L10,5 z')
     .attr('fill', 'context-stroke'); // Path for arrowhead shape
 
+  // Distance from a node's center to its edge in a direction: the circle's
+  // radius, or (zoomed in) where the line leaves the square
+  const edgeDistance = (node, angle) =>
+    zoomedIn
+      ? halfSide(node) /
+        Math.max(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle)))
+      : node.r;
+
   // Where a line meets each node's edge (thank ChatGPT for the line ends code)
   const lineEnds = (d) => {
     const angle = Math.atan2(
       d.target.y - d.source.y,
       d.target.x - d.source.x,
     );
+    const sourceReach = edgeDistance(d.source, angle) + 1;
+    const targetReach = edgeDistance(d.target, angle) + 1;
     return {
       source: {
-        x: d.source.x + (d.source.r + 1) * Math.cos(angle),
-        y: d.source.y + (d.source.r + 1) * Math.sin(angle),
+        x: d.source.x + sourceReach * Math.cos(angle),
+        y: d.source.y + sourceReach * Math.sin(angle),
       },
       target: {
-        x: d.target.x - (d.target.r + 1) * Math.cos(angle),
-        y: d.target.y - (d.target.r + 1) * Math.sin(angle),
+        x: d.target.x - targetReach * Math.cos(angle),
+        y: d.target.y - targetReach * Math.sin(angle),
       },
     };
   };
@@ -474,10 +350,12 @@ export const graph = (
         const { source, target } = lineEnds(d);
         return `M${source.x},${source.y} ${target.x},${target.y}`; // straight path
       } else {
-        return `M${d.source.x + d.source.r},${d.source.y}
-                Q${d.source.x + d.source.r + 15},${d.source.y + 11} ,
-                ${d.source.x + d.source.r + 15},${d.source.y - 3}T
-                ${d.source.x + d.source.r},${d.source.y}`;
+        // Loop off the node's right edge
+        const x = d.source.x + edgeDistance(d.source, 0);
+        return `M${x},${d.source.y}
+                Q${x + 15},${d.source.y + 11} ,
+                ${x + 15},${d.source.y - 3}T
+                ${x},${d.source.y}`;
       }
     })
     .attr('fill', 'none')
@@ -501,12 +379,6 @@ export const graph = (
           : 0.2
         : 1) * searchLinkFactor(d),
     );
-
-  // Gene search: fade whole node groups (multiplies with the cluster fade
-  // set on their circles)
-  networkGroup
-    .selectAll('g.nodeGroup')
-    .attr('opacity', (d) => (searchFaded(d) ? SEARCH_FADE : null));
 
   //transition code is based on https://vizhub.com/curran/parallel-coordinates-with-brushing?edit=files&file=parallelCoordinates.js
   const t = d3
@@ -548,8 +420,9 @@ export const graph = (
           (exit) => exit.remove(),
         )
         .attr('class', 'nodes')
-        .attr('x', (d) => d.x - d.r / Math.sqrt(2) - 1)
-        .attr('y', (d) => d.y + d.r / Math.sqrt(2) + 1)
+        // just off the square's bottom-left corner (names only show zoomed in)
+        .attr('x', (d) => d.x - halfSide(d) - 1)
+        .attr('y', (d) => d.y + halfSide(d) + 1)
         .attr('text-anchor', 'end')
         .attr('dominant-baseline', 'hanging')
         .attr('font-size', textFontSize / transform.k)
