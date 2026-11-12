@@ -336,6 +336,62 @@ class TestSegmentMatching(unittest.TestCase):
             sources = matching.choose_source_transcripts("G", ["T1", "T2"], xrefs)
         self.assertEqual(sources, {"P1": ("T2", 95.0)})
 
+    def test_source_priorities_rank_mane_then_complete_cds(self):
+        test_gene = gene.Gene.__new__(gene.Gene)
+        test_gene.ensg_id = "G"
+        index = {"G": [{"id": "MANE", "tags": frozenset({"MANE_Select", "Ensembl_canonical"})},
+                       {"id": "FULL", "tags": frozenset()},
+                       {"id": "FRAG", "tags": frozenset({"cds_start_NF", "mRNA_start_NF"})}]}
+        original = gene.Gene._gtf_index
+        gene.Gene._gtf_index = index
+        try:
+            priorities = matching.source_priorities(test_gene, "unused.gtf")
+        finally:
+            gene.Gene._gtf_index = original
+        self.assertGreater(priorities["MANE"], priorities["FULL"])
+        self.assertGreater(priorities["FULL"], priorities["FRAG"])
+
+    def test_merge_prefers_mane_then_complete_cds_then_largest(self):
+        priorities = {"MANE": (True, True), "FULL": (False, True), "FULL2": (False, True),
+                      "FRAG": (False, False)}
+
+        def entry(source, n_codons):
+            return (_make_domain(["DNA-binding"]), source, [(base,) for base in range(n_codons)])
+
+        def kept_source(entries):
+            kept = matching._merge_overlapping(entries, priorities)
+            self.assertEqual(len(kept), 1)
+            return kept[0][1]
+
+        # A smaller MANE hit beats larger hits from a fragment and a full-length isoform.
+        self.assertEqual(kept_source([entry("FRAG", 30), entry("MANE", 10), entry("FULL", 20)]), "MANE")
+        # Without MANE, a full-length isoform beats a larger fragment hit.
+        self.assertEqual(kept_source([entry("FRAG", 30), entry("FULL", 10)]), "FULL")
+        # Between equal-priority sources, the largest wins.
+        self.assertEqual(kept_source([entry("FULL", 10), entry("FULL2", 20)]), "FULL2")
+        # Without priorities, the largest wins regardless of source.
+        kept = matching._merge_overlapping([entry("MANE", 10), entry("FRAG", 30)])
+        self.assertEqual(kept[0][1], "FRAG")
+
+    def test_hnf4a_domains_come_from_mane(self):
+        # HNF4A: the zinc finger (IPR013088) and ligand-binding domain
+        # (IPR035500) hits on cds_start_NF fragments run past the MANE
+        # protein's; the MANE transcript's own hits are kept instead, so
+        # MANE covers its domains fully.
+        reference_data = "reference_data/"
+        test_gene = gene.Gene("ENSG00000101076", reference_data + "ppi_binding_sites.tsv",
+                              reference_data + "Homo_sapiens.GRCh38.cds.all.fa.gz",
+                              reference_data + "Homo_sapiens.GRCh38.109.uniprot.tsv.gz",
+                              reference_data + "Homo_sapiens.GRCh38.109.gtf.gz",
+                              reference_data + "Homo_sapiens.GRCh38.interpro_domains.tsv.gz",
+                              pfam_domains_file=reference_data + "Homo_sapiens.GRCh38.pfam_domains.tsv.gz",
+                              interpro_entry_types_file=reference_data + "interpro_90.0_entry.list")
+        mane = [row for row in test_gene.coverage_rows if row["transcript_id"] == "ENST00000316673"]
+        self.assertEqual({(row["domain_id"], row["source_transcript_id"], row["positions"]) for row in mane},
+                         {("IPR013088", "ENST00000316673", "33-115"),
+                          ("IPR035500", "ENST00000316673", "118-355")})
+        self.assertTrue(all(row["coverage"] == 1.0 for row in mane))
+
     def test_dpm1_one_row_per_site_per_transcript(self):
         # DPM1 (O60762) has 6 PPI binding sites; every protein-coding
         # transcript gets one row per site, and the source transcript

@@ -191,17 +191,44 @@ def map_domain(gene_id, domain, source_transcript_id, superisoform):
     return [codons[residue] for residue in in_range]
 
 
-def _merge_overlapping(mapped):
+FRAGMENT_TAGS = {"cds_start_NF", "cds_end_NF"}
+
+
+def source_priorities(gene, gtf_file):
+    """
+    Rank of each of a gene's transcripts as a domain source: a MANE
+    Select transcript first, then any transcript with a complete CDS
+    (not tagged cds_start_NF/cds_end_NF), then fragments.
+
+    Returns
+    -------
+    dict[str, tuple[bool, bool]]
+        Transcript ID -> (is MANE Select, has a complete CDS); larger
+        is preferred.
+    """
+    return {isoform["id"]: ("MANE_Select" in isoform.get("tags", ()),
+                            not FRAGMENT_TAGS & set(isoform.get("tags", ())))
+            for isoform in gene._get_gtf_index(gtf_file).get(gene.ensg_id, [])}
+
+
+def _merge_overlapping(mapped, priorities=None):
     """
     Within each classification, collapse domains sharing any codon base
-    down to the largest in each overlapping group - the same greedy
-    procedure as Gene.check_domain_redundancy, but comparing exact
-    codon bases instead of protein start/end positions (which aren't
-    comparable across transcripts). A domain of both types kept in the
-    DNA-binding pass also represents its residues in the PPI pass, so
-    PPI domains overlapping it are dropped rather than kept as a second
-    domain on the same residues.
+    down to one per overlapping group - the same greedy procedure as
+    Gene.check_domain_redundancy, but comparing exact codon bases
+    instead of protein start/end positions (which aren't comparable
+    across transcripts). The domain kept is the one whose source
+    transcript ranks highest in priorities (see source_priorities),
+    then the largest; without priorities, simply the largest. A domain
+    of both types kept in the DNA-binding pass also represents its
+    residues in the PPI pass, so PPI domains overlapping it are dropped
+    rather than kept as a second domain on the same residues.
     """
+    priorities = priorities or {}
+
+    def preference(entry):
+        return priorities.get(entry[1], ()), len(entry[2])
+
     keeping = []
     for classification in ["DNA-binding", "PPI"]:
         kept_bases = [{base for codon in entry[2] for base in codon}
@@ -214,7 +241,7 @@ def _merge_overlapping(mapped):
             overlapping = [i for i, entry in enumerate(queue)
                            if current_bases & {base for codon in entry[2] for base in codon}]
             for i in overlapping:
-                if len(queue[i][2]) > len(current[2]):
+                if preference(queue[i]) > preference(current):
                     current = queue[i]
             for i in reversed(overlapping):
                 del queue[i]
@@ -240,10 +267,12 @@ def segment_coverage_rows(gene, superisoform, domain_filter, merge_overlapping=T
         As for collect_domains.
     merge_overlapping: bool, optional
         If True (default), collapse overlapping domains within each
-        classification down to the largest; if False, keep every
-        domain. Exact duplicates (same domain ID and codons, e.g. one
-        InterPro domain on several transcripts sharing its exons) are
-        always collapsed.
+        classification down to one: the MANE Select transcript's,
+        else one from a transcript with a complete CDS, else the
+        largest (see source_priorities); if False, keep every domain.
+        Exact duplicates (same domain ID and codons, e.g. one InterPro
+        domain on several transcripts sharing its exons) are always
+        collapsed, keeping the copy from the highest-priority source.
     ppi_binding_site_file, interpro_domains_file, uniprot_mapping_file,
     gtf_file, pfam_domains_file, interpro_entry_types_file: str
         Reference files, as for Gene.
@@ -253,19 +282,24 @@ def segment_coverage_rows(gene, superisoform, domain_filter, merge_overlapping=T
     list[dict]
         One row per (transcript, domain), with keys COVERAGE_COLUMNS.
     """
+    priorities = source_priorities(gene, gtf_file)
     mapped = []
-    seen = set()
+    seen = {}
     for domain, source in collect_domains(gene, superisoform, domain_filter, ppi_binding_site_file,
                                           interpro_domains_file, uniprot_mapping_file, gtf_file,
                                           pfam_domains_file, interpro_entry_types_file):
         codons = map_domain(gene.ensg_id, domain, source, superisoform)
         key = (domain.domain_id, frozenset(codons))
         if key in seen:
+            # Same hit on several transcripts: report it on the best source.
+            index = seen[key]
+            if priorities.get(source, ()) > priorities.get(mapped[index][1], ()):
+                mapped[index] = (domain, source, codons)
             continue
-        seen.add(key)
+        seen[key] = len(mapped)
         mapped.append((domain, source, codons))
     if merge_overlapping:
-        mapped = _merge_overlapping(mapped)
+        mapped = _merge_overlapping(mapped, priorities)
 
     rows = []
     for transcript_id in superisoform.transcript_segments:

@@ -276,10 +276,14 @@ class Gene:
             For each Ensembl Gene ID, a list of {"id": <Ensembl
             Transcript ID>, "biotype": <transcript biotype>,
             "protein_id": <Ensembl Protein ID, or None if the
-            transcript has no CDS>} dicts.
+            transcript has no CDS>, "tags": <frozenset of the
+            transcript's GTF tags, e.g. "MANE_Select",
+            "cds_start_NF">} dicts.
         """
         if cls._gtf_index is None:
             attribute_re = re.compile(r'(\w+) "([^"]*)"')
+            tag_re = re.compile(r'tag "([^"]*)"')
+            transcript_tags = {}
             transcript_info = {}
             transcript_protein_ids = {}
             cds_blocks = {}
@@ -295,6 +299,7 @@ class Gene:
                         attributes = dict(attribute_re.findall(fields[8]))
                         transcript_info[attributes["transcript_id"]] = \
                             (attributes["gene_id"], attributes["transcript_biotype"])
+                        transcript_tags[attributes["transcript_id"]] = frozenset(tag_re.findall(fields[8]))
                     elif feature == "CDS" or feature == "stop_codon":
                         attributes = dict(attribute_re.findall(fields[8]))
                         transcript_id = attributes["transcript_id"]
@@ -316,6 +321,7 @@ class Gene:
                     "id": transcript_id,
                     "biotype": biotype,
                     "protein_id": transcript_protein_ids.get(transcript_id),
+                    "tags": transcript_tags.get(transcript_id, frozenset()),
                 })
             gtf_cds_blocks = {}
             gtf_exon_coords = {}
