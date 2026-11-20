@@ -1,4 +1,5 @@
 //import * as d3 from 'd3';
+import { GENE_CLUSTER_COLORS } from '../asif/index.js';
 
 export const parseData = ({
   data,
@@ -28,7 +29,7 @@ export const parseData = ({
 
   const colorStrokeScale = d3.scaleOrdinal(
     Object.values(nodeStrokeValue),
-    ["red", "orange", "pink", "green", "blue", "indigo", "violet", "grey", "black", "cyan", "magenta", "forestgreen"],
+    GENE_CLUSTER_COLORS,
   )
 
   const xRanks = d3.rank(

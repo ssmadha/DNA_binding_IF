@@ -3,6 +3,9 @@ import {
   asif_melted,
   gene_cluster,
   tissue_cluster,
+  geneAsifLabel,
+  geneAsifSelect,
+  GENE_CLUSTER_COLORS,
 } from '../asif/index.js';
 import { observeResize } from './heatmap.js';
 import { logSlider } from '../asif/logSlider.js';
@@ -73,6 +76,9 @@ const renderControls = ({
   setState,
 }) => {
   const controls = d3.select('#heatmap-controls');
+
+  // Max or weighted-mean gene ASIF (reloads the page)
+  geneAsifSelect(controls);
 
   const label = controls
     .selectAll('label.expression-limit-label')
@@ -218,7 +224,12 @@ export const main = (container, { state, setState }) => {
     yAnnoLabels: (d) => d[idColumn],
     yAnnoPadding: 4,
     yAnnoWidth: 10,
+    // Same gene-cluster colors as the TF graph
+    yAnnoColors: GENE_CLUSTER_COLORS,
+    // Legend title kept short (the right margin is narrow); the Gene ASIF
+    // menu and the tooltip say which gene-level ASIF this is
     legendLabel: 'ASIF',
+    heatLabel: geneAsifLabel,
     legendX: width - 70,
     legendY: MARGIN_TOP + 10,
     legendPadding: 20,

@@ -5,10 +5,14 @@ Writes, in the same layouts the pages already read:
 - ASIF.csv: Gene ID, Gene Name, then one column per tissue. Gene ASIF =
   the highest transcript ASIF in that tissue. Rows and columns are in
   cluster order.
-- ASIF_melted.csv: Gene ID, Gene Name, Tissue, ASIF, Expression, where
-  Expression = the gene's TPM in that tissue summed over its transcripts
-  in the ASIF table (each transcript's mean TPM over the tissue's HPA
-  samples); then Top Transcript (the gene's highest-ASIF transcript in
+- ASIF_melted.csv: Gene ID, Gene Name, Tissue, ASIF, ASIF Weighted Mean,
+  Expression. ASIF = the highest transcript ASIF (as in ASIF.csv); ASIF
+  Weighted Mean = the expression-weighted mean impact factor,
+  sum(transcript ASIF) / sum(transcript relative expression) over the
+  gene's transcripts (= sum TPM * IF / sum TPM), 0 where the gene has no
+  expression. Expression = the gene's TPM in that tissue summed over its
+  transcripts in the ASIF table (each transcript's mean TPM over the
+  tissue's HPA samples); then Top Transcript (the gene's highest-ASIF transcript in
   that tissue, ties broken by TPM) and its DBD Coverage, DBD Domains, PPI
   Coverage, PPI Domains (see transcript_coverage.csv).
 - transcript_coverage.csv: Gene, Transcript, DBD Domains, DBD Coverage,
@@ -17,7 +21,8 @@ Writes, in the same layouts the pages already read:
   it has none).
 - gene_clusters.csv / tissue_clusters.csv: one header row of gene IDs /
   tissues in cluster order and one row of 0-based cluster numbers
-  (cluster 0 has the highest mean ASIF). k-means on gene-level ASIF, k
+  (cluster 0 has the highest mean ASIF). k-means on the max gene-level
+  ASIF (not the weighted mean), k
   picked by the elbow method, as in PPI_Paper_Figures/Figure_3_a.py.
 - ASIF_transcript_melted_no0.csv: Gene, Tissue, Transcript, ASIF,
   Expression (transcript mean TPM), Percent Expression (transcript TPM /
@@ -96,7 +101,7 @@ def get_args():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-a", "--asif",
-                        default="results_tf_dbi_ppi_fitted/"
+                        default="results_tf_dbi_ppi_mane/"
                                 "hpa_transcript_tissue_relative_to_max_protein_coding_TPM_ASIF.tsv",
                         help="Transcript ASIF table. Default: %(default)s")
     parser.add_argument("-i", "--hpa", default="../transcript_rna_tissue.tsv",
@@ -134,6 +139,17 @@ if __name__ == "__main__":
     # Gene-level ASIF and expression
     gene_asif = transcript_asif.groupby(level="gene_id").max()
     gene_tpm = transcript_tpm.groupby(level="gene_id").sum()
+    # Expression-weighted mean IF: the table's <tissue>_tpm columns are the
+    # relative expression r_i that ASIF_i = IF_i * r_i was computed with, so
+    # sum(ASIF) / sum(r) = sum r_i IF_i / sum r_i; 0 where the gene has none
+    relative_tpm = table.set_index(["gene_id", "transcript_id"])[[t + "_tpm" for t in tissues]]
+    relative_tpm.columns = tissues
+    relative_sum = relative_tpm.groupby(level="gene_id").sum()
+    gene_wmean = (
+        transcript_asif.groupby(level="gene_id").sum()
+        .div(relative_sum.where(relative_sum > 0))
+        .fillna(0)
+    )
 
     # Clusters
     values = gene_asif.to_numpy()
@@ -164,6 +180,9 @@ if __name__ == "__main__":
         .rename_axis("Gene ID").reset_index()
         .melt(id_vars="Gene ID", var_name="Tissue", value_name="ASIF")
     )
+    melted["ASIF Weighted Mean"] = [
+        gene_wmean.at[g, t] for g, t in zip(melted["Gene ID"], melted["Tissue"])
+    ]
     melted["Expression"] = [gene_tpm.at[g, t] for g, t in zip(melted["Gene ID"], melted["Tissue"])]
     melted.insert(1, "Gene Name", melted["Gene ID"].map(lambda g: names.get(g, g)))
 

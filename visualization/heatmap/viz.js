@@ -18,6 +18,8 @@ export const viz = (svg, { state, setState }) => {
     yAxisLabelText,
     yAxisLabelOffset,
     heatValue,
+    // Name of the value in the tooltip (default: the legend label)
+    heatLabel,
     marginLeft,
     marginTop,
     marginRight,
@@ -30,6 +32,8 @@ export const viz = (svg, { state, setState }) => {
     xAnnoHeight,
     yAnnoPadding,
     yAnnoWidth,
+    // Colors of the row (gene cluster) sidebar, first cluster first
+    yAnnoColors = d3.schemePaired,
     yFilter,
     legendLabel,
     legendX,
@@ -81,7 +85,7 @@ export const viz = (svg, { state, setState }) => {
 
   const yColor = d3.scaleOrdinal(
     Object.values(yAnnotation),
-    d3.schemePaired,
+    yAnnoColors,
   );
 
   const innerWidth = width - marginLeft - marginRight;
@@ -163,7 +167,7 @@ export const viz = (svg, { state, setState }) => {
         .html(
           `Gene: ${yLabels(d)} <br>
         Tissue: ${xLabels(d)} <br>
-        ASIF: ${heatValue(d).toFixed(3)}` +
+        ${heatLabel ?? legendLabel}: ${heatValue(d).toFixed(3)}` +
             (expressionValue
               ? `<br>Expression: ${d3.format(',.2f')(expressionValue(d))} TPM` +
                 (cellShown && !cellShown(d) ? ' (below limit)' : '')

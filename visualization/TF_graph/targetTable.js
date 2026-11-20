@@ -3,6 +3,7 @@
 // another TF is selected. d3 is loaded globally by tf_graph.html.
 
 import { compareBy, headingText, nextSort } from './sortable.js';
+import { geneAsifLabel } from '../asif/index.js';
 
 // Current sort: most expressed first
 let sortBy = { label: 'Expression (nTPM)', descending: true };
@@ -84,7 +85,7 @@ export const targetTable = (
       value: (d) => d.nTPM,
       text: (d) => formatNumber(d.nTPM, 1),
     },
-    { label: 'ASIF', value: (d) => d.asif, text: (d) => formatNumber(d.asif, 3) },
+    { label: geneAsifLabel, value: (d) => d.asif, text: (d) => formatNumber(d.asif, 3) },
     {
       label: 'In network graph',
       value: (d) => (d.inGraph ? 1 : 0), // highest first = Yes first

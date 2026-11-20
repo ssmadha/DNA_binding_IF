@@ -4,6 +4,7 @@
 // sort by it (again to reverse). d3 is loaded globally by tf_graph.html.
 
 import { compareBy, headingText, nextSort } from './sortable.js';
+import { geneAsifLabel } from '../asif/index.js';
 
 // Mean domain coverage and the number of domains, e.g. "0.94 (2)";
 // "none" when the transcript has no domains of that type
@@ -20,7 +21,7 @@ const coverageNote =
 const geneColumns = [
   { label: 'Name', text: (d) => d['Gene Name'] },
   { label: 'ID', text: (d) => d['Gene ID'] },
-  { label: 'ASIF', text: (d) => d.ASIF.toFixed(3) },
+  { label: geneAsifLabel, text: (d) => d.ASIF.toFixed(3) },
   { label: 'Expression', text: (d) => d.Expression.toFixed(2) },
   {
     label: 'DBD coverage',

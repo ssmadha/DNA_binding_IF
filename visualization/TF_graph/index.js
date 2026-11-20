@@ -3,7 +3,7 @@
 import {graph} from './graph.js';
 import {body} from './body.js';
 import {bodyData, organDict} from '../body/index.js';
-import {asif_melted, gene_cluster, hi_union, TFLink_Ensembl_ID, gene_level_expression, loadTranscriptData, transcript_coverage,} from '../asif/index.js';
+import {asif_melted, gene_cluster, hi_union, TFLink_Ensembl_ID, gene_level_expression, loadTranscriptData, transcript_coverage, geneAsifSelect,} from '../asif/index.js';
 import {parseData, parseEdges, parsePackData,} from './parse.js';
 import {simulate} from './simulate.js';
 import {clusterLegend} from './clusterLegend.js';
@@ -299,6 +299,15 @@ export const main = (container, { state, setState }) => {
         freezeSim: false,
       })),
     );
+
+  // Max or weighted-mean gene ASIF (reloads the page)
+  geneAsifSelect(
+    menusContainer
+      .selectAll('div.gene-asif-container')
+      .data([null])
+      .join('div')
+      .attr('class', 'gene-asif-container col-auto'),
+  );
 
   // Switch: also show genes with no interactions among the shown genes
   const unconnectedDiv = menusContainer
@@ -817,6 +826,7 @@ export const main = (container, { state, setState }) => {
   if (nodes) {
     nodeLegend(nodeLegendSvg, {
       colorScale: colorFillScale,
+      // Kept short (the column is 100 px); the Gene ASIF menu says which
       colorLabel: 'ASIF score',
       sizeScale: radiusScale,
       sizeLabel: 'Expression',

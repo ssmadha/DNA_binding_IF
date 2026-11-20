@@ -321,6 +321,18 @@ th.sortable:hover {
   width: 20rem;
 }
 
+/* "Gene ASIF: [Max | Weighted mean]" menu (heatmap and TF graph) */
+.gene-asif-select {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+
+.gene-asif-select select {
+  width: auto;
+}
+
 .heatmap-controls .expression-summary {
   color: #6c757d;
   font-size: 0.9rem;

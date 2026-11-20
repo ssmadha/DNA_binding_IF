@@ -35,8 +35,97 @@ asif.forEach((d) => {
 const numberOrNaN = (value) => (value === '' ? NaN : +value);
 const COVERAGE_COLUMNS = ['DBD Domains', 'DBD Coverage', 'PPI Domains', 'PPI Coverage'];
 
+// Gene cluster colors, cluster 0 first (TF graph node outlines and the
+// heatmap's gene-cluster sidebar)
+export const GENE_CLUSTER_COLORS = [
+  'red', 'orange', 'pink', 'green', 'blue', 'indigo',
+  'violet', 'grey', 'black', 'cyan', 'magenta', 'forestgreen',
+];
+
+// Gene-level ASIF shown on the pages: the highest transcript ASIF (max) or
+// the expression-weighted mean impact factor (see
+// code/scripts/make_visualization_data.py). Picked with ?asif=wmean in the
+// URL, else the last choice in this browser, else max. The pages read d.ASIF,
+// which holds the chosen value; changing it reloads the page. The clusters
+// are always the ones computed from the max.
+export const GENE_ASIF_METHODS = {
+  max: { label: 'Max', column: 'ASIF Max', axisLabel: 'ASIF (max)' },
+  wmean: {
+    label: 'Weighted mean',
+    column: 'ASIF Weighted Mean',
+    axisLabel: 'ASIF (weighted mean)',
+  },
+};
+const GENE_ASIF_KEY = 'geneAsifMethod';
+
+const pickGeneAsifMethod = () => {
+  const fromUrl = new URLSearchParams(window.location.search).get('asif');
+  if (fromUrl in GENE_ASIF_METHODS) {
+    // Remember it, so the other page shows the same one
+    try {
+      localStorage.setItem(GENE_ASIF_KEY, fromUrl);
+    } catch {}
+    return fromUrl;
+  }
+  try {
+    const saved = localStorage.getItem(GENE_ASIF_KEY);
+    if (saved in GENE_ASIF_METHODS) return saved;
+  } catch {}
+  return 'max';
+};
+export const geneAsifMethod = pickGeneAsifMethod();
+export const geneAsifLabel = GENE_ASIF_METHODS[geneAsifMethod].axisLabel;
+
+// Reload the page showing another gene-level ASIF (remembered in this
+// browser, and kept in the URL so links to the page keep it)
+const setGeneAsifMethod = (method) => {
+  try {
+    localStorage.setItem(GENE_ASIF_KEY, method);
+  } catch {}
+  const url = new URL(window.location.href);
+  url.searchParams.set('asif', method);
+  window.location.href = url.toString();
+};
+
+// "Gene ASIF: [Max | Weighted mean]" drop-down, joined into a d3 selection
+export const geneAsifSelect = (selection) => {
+  const div = selection
+    .selectAll('div.gene-asif-select')
+    .data([null])
+    .join('div')
+    .attr('class', 'gene-asif-select')
+    .attr(
+      'title',
+      'Max: the highest transcript ASIF. Weighted mean: the mean impact ' +
+        "factor of the gene's transcripts, weighted by their expression. " +
+        'Clusters are computed from the max either way.',
+    );
+  div
+    .selectAll('label')
+    .data([null])
+    .join('label')
+    .attr('for', 'geneAsifMethod')
+    .text('Gene ASIF:');
+  div
+    .selectAll('select')
+    .data([null])
+    .join('select')
+    .attr('id', 'geneAsifMethod')
+    .attr('class', 'form-select form-select-sm')
+    .on('change', (event) => setGeneAsifMethod(event.target.value))
+    .selectAll('option')
+    .data(Object.entries(GENE_ASIF_METHODS))
+    .join('option')
+    .attr('value', ([key]) => key)
+    .property('selected', ([key]) => key === geneAsifMethod)
+    .text(([, { label }]) => label);
+};
+
+// CSV columns: ASIF = max, ASIF Weighted Mean
 for (const d of asif_melted) {
-  d.ASIF = +d.ASIF;
+  d['ASIF Max'] = +d.ASIF;
+  d['ASIF Weighted Mean'] = +d['ASIF Weighted Mean'];
+  d.ASIF = d[GENE_ASIF_METHODS[geneAsifMethod].column];
   d.Expression = +d.Expression;
   // Coverage of the gene's highest-ASIF transcript in this tissue
   for (const column of COVERAGE_COLUMNS) d[column] = numberOrNaN(d[column]);
