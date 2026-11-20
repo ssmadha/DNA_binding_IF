@@ -77,18 +77,41 @@ export const geneAsifMethod = pickGeneAsifMethod();
 export const geneAsifLabel = GENE_ASIF_METHODS[geneAsifMethod].axisLabel;
 
 // Reload the page showing another gene-level ASIF (remembered in this
-// browser, and kept in the URL so links to the page keep it)
-const setGeneAsifMethod = (method) => {
+// browser, and kept in the URL so links to the page keep it). keep: view
+// state to carry over the reload as URL parameters ({name: value}; null or
+// undefined leaves it out), read back with takeUrlState.
+const setGeneAsifMethod = (method, keep = {}) => {
   try {
     localStorage.setItem(GENE_ASIF_KEY, method);
   } catch {}
   const url = new URL(window.location.href);
   url.searchParams.set('asif', method);
+  for (const [name, value] of Object.entries(keep)) {
+    if (value === null || value === undefined) url.searchParams.delete(name);
+    else url.searchParams.set(name, value);
+  }
   window.location.href = url.toString();
 };
 
-// "Gene ASIF: [Max | Weighted mean]" drop-down, joined into a d3 selection
-export const geneAsifSelect = (selection) => {
+// Read view-state URL parameters ({name: string or null}) and drop them
+// from the address bar, so they only apply once (a later refresh doesn't
+// bring back a focus the user has since cleared)
+export const takeUrlState = (names) => {
+  const url = new URL(window.location.href);
+  const values = Object.fromEntries(
+    names.map((name) => [name, url.searchParams.get(name)]),
+  );
+  if (names.some((name) => url.searchParams.has(name))) {
+    names.forEach((name) => url.searchParams.delete(name));
+    window.history.replaceState(null, '', url.toString());
+  }
+  return values;
+};
+
+// "Gene ASIF: [Max | Weighted mean]" drop-down, joined into a d3 selection.
+// keepState() returns the view state to carry over the reload (see
+// setGeneAsifMethod).
+export const geneAsifSelect = (selection, { keepState = () => ({}) } = {}) => {
   const div = selection
     .selectAll('div.gene-asif-select')
     .data([null])
@@ -112,7 +135,7 @@ export const geneAsifSelect = (selection) => {
     .join('select')
     .attr('id', 'geneAsifMethod')
     .attr('class', 'form-select form-select-sm')
-    .on('change', (event) => setGeneAsifMethod(event.target.value))
+    .on('change', (event) => setGeneAsifMethod(event.target.value, keepState()))
     .selectAll('option')
     .data(Object.entries(GENE_ASIF_METHODS))
     .join('option')

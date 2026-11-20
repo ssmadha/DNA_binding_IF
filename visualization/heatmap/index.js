@@ -6,6 +6,7 @@ import {
   geneAsifLabel,
   geneAsifSelect,
   GENE_CLUSTER_COLORS,
+  takeUrlState,
 } from '../asif/index.js';
 import { observeResize } from './heatmap.js';
 import { logSlider } from '../asif/logSlider.js';
@@ -77,8 +78,11 @@ const renderControls = ({
 }) => {
   const controls = d3.select('#heatmap-controls');
 
-  // Max or weighted-mean gene ASIF (reloads the page)
-  geneAsifSelect(controls);
+  // Max or weighted-mean gene ASIF (reloads the page, keeping the
+  // focused gene cluster and the expression limit)
+  geneAsifSelect(controls, {
+    keepState: () => ({ cluster: yFilter, limit }),
+  });
 
   const label = controls
     .selectAll('label.expression-limit-label')
@@ -248,7 +252,20 @@ export const main = (container, { state, setState }) => {
 // Render loop: setState re-renders with the new state
 const container = document.getElementById('viz');
 
-let state = {};
+// Focused gene cluster and expression limit carried over a Gene ASIF
+// switch (?cluster=N&limit=TPM)
+let state = (() => {
+  const { cluster, limit } = takeUrlState(['cluster', 'limit']);
+  const start = {};
+  const n = cluster === null ? NaN : +cluster;
+  if (Object.values(gene_cluster[0]).includes(n)) {
+    start.yFilter = n;
+    start.yTickFormat = null;
+  }
+  const limitValue = limit === null ? NaN : +limit;
+  if (Number.isFinite(limitValue) && limitValue >= 0) start.expressionLimit = limitValue;
+  return start;
+})();
 
 const setState = (updater) => {
   const next = updater(state);

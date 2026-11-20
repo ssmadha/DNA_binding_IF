@@ -3,7 +3,7 @@
 import {graph} from './graph.js';
 import {body} from './body.js';
 import {bodyData, organDict} from '../body/index.js';
-import {asif_melted, gene_cluster, hi_union, TFLink_Ensembl_ID, gene_level_expression, loadTranscriptData, transcript_coverage, geneAsifSelect,} from '../asif/index.js';
+import {asif_melted, gene_cluster, hi_union, TFLink_Ensembl_ID, gene_level_expression, loadTranscriptData, transcript_coverage, geneAsifSelect, takeUrlState,} from '../asif/index.js';
 import {parseData, parseEdges, parsePackData,} from './parse.js';
 import {simulate} from './simulate.js';
 import {clusterLegend} from './clusterLegend.js';
@@ -193,6 +193,9 @@ export const main = (container, { state, setState }) => {
     clickedNodes: clickedNode,
     filterLimit,
     geneSearch,
+    // Gene ID to select once the layout exists (carried over a Gene ASIF
+    // switch)
+    pendingGene,
     showUnconnected = false,
     viewHeight: savedHeight,
     detailsHidden,
@@ -300,13 +303,23 @@ export const main = (container, { state, setState }) => {
       })),
     );
 
-  // Max or weighted-mean gene ASIF (reloads the page)
+  // Max or weighted-mean gene ASIF (reloads the page, keeping the organ,
+  // highlighted gene cluster, expression limit, selected gene and search)
   geneAsifSelect(
     menusContainer
       .selectAll('div.gene-asif-container')
       .data([null])
       .join('div')
       .attr('class', 'gene-asif-container col-auto'),
+    {
+      keepState: () => ({
+        organ: clickedOrgan,
+        cluster: clickedCluster,
+        limit: filterLimit,
+        gene: clickedNode?.[0]?.id,
+        search: geneSearch || undefined,
+      }),
+    },
   );
 
   // Switch: also show genes with no interactions among the shown genes
@@ -533,6 +546,9 @@ export const main = (container, { state, setState }) => {
             .attr('id', 'geneSearch')
             .attr('spellcheck', 'false')
             .attr('placeholder', 'Gene names or Ensembl IDs, one per line or comma-separated')
+            // Only when the box is created: search text carried over a
+            // Gene ASIF switch
+            .property('value', geneSearch ?? '')
             .on('input', (event) =>
               setState((state) => ({
                 ...state,
@@ -699,6 +715,20 @@ export const main = (container, { state, setState }) => {
       }));
       return;
     }
+  }
+
+  // Select the gene carried over a Gene ASIF switch, now that its node
+  // exists (nothing if it isn't in this graph)
+  if (pendingGene && nodes) {
+    const node = filteredNodes.find((d) => d.id === pendingGene);
+    setState((state) => ({
+      ...state,
+      pendingGene: undefined,
+      clickedNodes: node ? [node] : null,
+      keepData: true,
+      freezeSim: true,
+    }));
+    return;
   }
   //graphSvg.attr('transform', transform);
 
@@ -930,7 +960,27 @@ export const main = (container, { state, setState }) => {
 
 const container = document.getElementById("viz");
 
-let state = {};
+// View carried over a Gene ASIF switch: organ, highlighted gene cluster,
+// selected gene (?organ=liver&cluster=N&gene=ENSG...), expression limit
+// (?limit=TPM) and gene search text (?search=...)
+const startState = (() => {
+  const { organ, cluster, gene, limit, search } = takeUrlState([
+    'organ', 'cluster', 'gene', 'limit', 'search',
+  ]);
+  const start = {};
+  const limitValue = limit === null ? NaN : +limit;
+  if (Number.isFinite(limitValue) && limitValue >= 0) start.filterLimit = limitValue;
+  if (search) start.geneSearch = search;
+  if (organ !== null && asif_melted.some((d) => d.Tissue === organ)) {
+    start.clickedOrgan = organ;
+    const n = cluster === null ? NaN : +cluster;
+    if (Object.values(gene_cluster[0]).includes(n)) start.clickedCluster = n;
+    if (gene) start.pendingGene = gene;
+  }
+  return start;
+})();
+
+let state = startState;
 
 const setState = (updater) => {
   state = updater(state);
