@@ -16,6 +16,9 @@ from matplotlib.colors import Normalize
 
 NODE_DEGREE_CUTOFF = 50
 
+# HuRI figure: the genes in the PPI table with the highest HuRI node degree
+HURI_TOP_GENES = 50
+
 # Second figure: genes with the highest mean ASIF across tissues,
 # drawn from all genes regardless of node degree
 TOP_ASIF_GENES = 50
@@ -47,6 +50,8 @@ TISSUE_LABELS = {"parathyroid gland": "parathyroid"}
 
 ppi_file = "results_segment_ppi/expressed_coding_isoforms_with_relative_tpm_threshold_1_ASIF.tsv"
 degree_file = "node_degree_df.tsv"
+# HuRI node degrees, one row per UniProt accession with its Ensembl gene
+huri_degree_file = "HuRI_UniProt_node_degrees.tsv"
 # Gene -> UniProt accessions, from the same Ensembl 109 xref file the
 # pipeline uses (every protein of the gene, not only the MANE Select one)
 mapping_file = "reference_data/Homo_sapiens.GRCh38.109.uniprot.tsv.gz"
@@ -385,6 +390,51 @@ plot_asif_heatmap(
     output_file=(
         f"PPI_ASIF_node_degree_"
         f"{NODE_DEGREE_CUTOFF}_heatmap.png"
+    )
+)
+
+
+# ============================================================
+# 14b. Genes with the highest HuRI node degree
+# ============================================================
+
+huri_df = pd.read_csv(huri_degree_file, sep="\t")
+
+# Highest degree over the gene's accessions (the file has one per gene)
+huri_gene_degree = huri_df.groupby("ensg_id")["degree"].max()
+
+# Same per-gene reduction as above (max over transcripts), limited to
+# HuRI genes present in the PPI table
+huri_in_ppi = huri_gene_degree[
+    huri_gene_degree.index.isin(ppi_df["gene_id"])
+]
+huri_top_degree = huri_in_ppi.sort_values(
+    ascending=False,
+    kind="stable"
+).iloc[:HURI_TOP_GENES]
+
+huri_values = ppi_df[
+    ppi_df["gene_id"].isin(huri_top_degree.index)
+].groupby("gene_id")[asif_columns].max().loc[huri_top_degree.index]
+
+huri_values.columns = [
+    col.replace("_asif", "")
+    for col in huri_values.columns
+]
+
+print(
+    f"\nHuRI genes: {len(huri_gene_degree)}, "
+    f"in PPI table: {len(huri_in_ppi)}; "
+    f"top {HURI_TOP_GENES} degree "
+    f"{huri_top_degree.min()}-{huri_top_degree.max()}"
+)
+
+plot_asif_heatmap(
+    huri_values,
+    huri_top_degree.astype(float),
+    output_file=(
+        f"PPI_ASIF_HuRI_top_{HURI_TOP_GENES}_"
+        f"node_degree_heatmap.png"
     )
 )
 
