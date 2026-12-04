@@ -8,7 +8,10 @@ import matplotlib.pyplot as plt
 import cmcrameri.cm as cmc
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import ListedColormap
+from matplotlib.colors import Normalize
 from sklearn.cluster import KMeans
+
+import expression_data
 
 # ============================================================
 # Settings
@@ -48,6 +51,14 @@ MAX_PNG_PIXELS = 65000
 
 # Genes plotted on their own as single heatmap rows (by gene name)
 SINGLE_GENES = ["TMED5", "F9", "GORASP1", "CNBD2", "PSPN"]
+
+# Expression version of the all-genes heatmap
+# (PPI_ASIF_all_genes_kmeans_heatmap_expression): ASIF, gene TPM and the
+# relative expression of the transcript the gene's ASIF comes from, side
+# by side, in the same gene and tissue order. Gene TPM is drawn as
+# log10(TPM + 1) and capped at this percentile of all values
+EXPRESSION_FIG_SIZE = (30, 14)
+GENE_TPM_PERCENTILE = 99
 
 
 # ============================================================
@@ -256,74 +267,82 @@ ax_heatmap.set_xticklabels(clustered_values.columns, rotation=90)
 ax_heatmap.set_yticks([])
 ax_heatmap.set_xlabel("Tissue")
 
-# Gene cluster strip on the left, with cluster numbers
-ax_gene_strip.imshow(
-    shown_gene_clusters[:, None],
-    aspect="auto",
-    interpolation="nearest",
-    cmap=cluster_cmap(n_gene_clusters),
-    vmin=-0.5,
-    vmax=n_gene_clusters - 0.5
-)
-ax_gene_strip.set_xticks([])
-ax_gene_strip.set_yticks([])
-boundaries = np.flatnonzero(np.diff(shown_gene_clusters)) + 1
-starts = np.concatenate(([0], boundaries))
-ends = np.concatenate((boundaries, [n_rows]))
-centres = (starts + ends - 1) / 2
-
-# Cluster numbers next to the strip, pushed apart (with a leader line to
-# the cluster) where small clusters would make them overlap
-min_gap_rows = 1.2 * FONT_SIZE / 72 / heatmap_height_inches * n_rows
-label_rows = centres.copy()
-for i in range(1, len(label_rows)):
-    label_rows[i] = max(label_rows[i], label_rows[i - 1] + min_gap_rows)
-
-# Each label is the cluster number and its gene count
-cluster_labels = [
-    f"{cluster + 1} (n = {end - start:,})"
-    for cluster, start, end in zip(shown_gene_clusters[starts], starts, ends)
-]
-for label in cluster_labels:
-    print(f"Gene cluster {label}")
-
-strip_transform = ax_gene_strip.get_yaxis_transform()
-for label, centre, label_row in zip(cluster_labels, centres, label_rows):
-    ax_gene_strip.annotate(
-        label,
-        xy=(0, centre),
-        xycoords=strip_transform,
-        xytext=(-1.2, label_row),
-        textcoords=strip_transform,
-        ha="right",
-        va="center",
-        # Start the leader line at the right end of the label, not its
-        # middle, so it doesn't cross the label text
-        arrowprops=dict(
-            arrowstyle="-", linewidth=0.8, shrinkA=2, shrinkB=0, relpos=(1, 0.5)
-        )
+def draw_gene_strip(ax_gene_strip, heatmap_height_inches, verbose=True):
+    """Gene cluster strip on the left, with cluster numbers and counts."""
+    ax_gene_strip.imshow(
+        shown_gene_clusters[:, None],
+        aspect="auto",
+        interpolation="nearest",
+        cmap=cluster_cmap(n_gene_clusters),
+        vmin=-0.5,
+        vmax=n_gene_clusters - 0.5
     )
-# Pad the axis title past the longest cluster label (about 0.6 em per
-# character, plus the gap between the labels and the strip)
-ax_gene_strip.set_ylabel(
-    f"Genes (n = {n_rows:,}), k-means clusters",
-    labelpad=FONT_SIZE * (2 + 0.6 * max(len(label) for label in cluster_labels))
-)
+    ax_gene_strip.set_xticks([])
+    ax_gene_strip.set_yticks([])
+    boundaries = np.flatnonzero(np.diff(shown_gene_clusters)) + 1
+    starts = np.concatenate(([0], boundaries))
+    ends = np.concatenate((boundaries, [n_rows]))
+    centres = (starts + ends - 1) / 2
 
-# Tissue cluster strip on top, with the tissue names above it
-ax_tissue_strip.imshow(
-    tissue_clusters[tissue_order][None, :],
-    aspect="auto",
-    interpolation="nearest",
-    cmap=cluster_cmap(n_tissue_clusters),
-    vmin=-0.5,
-    vmax=n_tissue_clusters - 0.5
-)
-ax_tissue_strip.set_yticks([])
-ax_tissue_strip.set_xticks(range(n_cols))
-ax_tissue_strip.set_xticklabels(clustered_values.columns, rotation=90)
-ax_tissue_strip.xaxis.set_ticks_position("top")
-ax_tissue_strip.xaxis.set_label_position("top")
+    # Cluster numbers next to the strip, pushed apart (with a leader line to
+    # the cluster) where small clusters would make them overlap
+    min_gap_rows = 1.2 * FONT_SIZE / 72 / heatmap_height_inches * n_rows
+    label_rows = centres.copy()
+    for i in range(1, len(label_rows)):
+        label_rows[i] = max(label_rows[i], label_rows[i - 1] + min_gap_rows)
+
+    # Each label is the cluster number and its gene count
+    cluster_labels = [
+        f"{cluster + 1} (n = {end - start:,})"
+        for cluster, start, end in zip(shown_gene_clusters[starts], starts, ends)
+    ]
+    if verbose:
+        for label in cluster_labels:
+            print(f"Gene cluster {label}")
+
+    strip_transform = ax_gene_strip.get_yaxis_transform()
+    for label, centre, label_row in zip(cluster_labels, centres, label_rows):
+        ax_gene_strip.annotate(
+            label,
+            xy=(0, centre),
+            xycoords=strip_transform,
+            xytext=(-1.2, label_row),
+            textcoords=strip_transform,
+            ha="right",
+            va="center",
+            # Start the leader line at the right end of the label, not its
+            # middle, so it doesn't cross the label text
+            arrowprops=dict(
+                arrowstyle="-", linewidth=0.8, shrinkA=2, shrinkB=0, relpos=(1, 0.5)
+            )
+        )
+    # Pad the axis title past the longest cluster label (about 0.6 em per
+    # character, plus the gap between the labels and the strip)
+    ax_gene_strip.set_ylabel(
+        f"Genes (n = {n_rows:,}), k-means clusters",
+        labelpad=FONT_SIZE * (2 + 0.6 * max(len(label) for label in cluster_labels))
+    )
+
+
+def draw_tissue_strip(ax_tissue_strip):
+    """Tissue cluster strip, with the tissue names above it."""
+    ax_tissue_strip.imshow(
+        tissue_clusters[tissue_order][None, :],
+        aspect="auto",
+        interpolation="nearest",
+        cmap=cluster_cmap(n_tissue_clusters),
+        vmin=-0.5,
+        vmax=n_tissue_clusters - 0.5
+    )
+    ax_tissue_strip.set_yticks([])
+    ax_tissue_strip.set_xticks(range(n_cols))
+    ax_tissue_strip.set_xticklabels(clustered_values.columns, rotation=90)
+    ax_tissue_strip.xaxis.set_ticks_position("top")
+    ax_tissue_strip.xaxis.set_label_position("top")
+
+
+draw_gene_strip(ax_gene_strip, heatmap_height_inches)
+draw_tissue_strip(ax_tissue_strip)
 
 # The axes title sits above the tissue names
 ax_tissue_strip.set_title(
@@ -484,3 +503,104 @@ for name in SINGLE_GENES:
         os.path.join(single_gene_dir, f"PPI_ASIF_{name}"),
         show_tissues=False
     )
+
+
+# ============================================================
+# 9. All-genes heatmap with gene TPM and the ASIF transcript's relative
+#    expression
+# ============================================================
+
+# Tissue names as in the PPI table, in the figure's tissue order
+ppi_tissues = [col.replace("_asif", "") for col in asif_columns]
+ordered_tissues = [ppi_tissues[i] for i in tissue_order]
+shown_gene_ids = clustered_values.index[shown_genes]
+
+tpm_values = expression_data.gene_tpm(ppi_tissues).reindex(shown_gene_ids)[
+    ordered_tissues
+]
+_, relative_values = expression_data.asif_transcripts(ppi_df, ppi_tissues)
+relative_values = relative_values.loc[shown_gene_ids, ordered_tissues]
+
+log_tpm = np.log10(tpm_values.to_numpy() + 1)
+tpm_vmax = expression_data.log_tpm_scale(log_tpm, GENE_TPM_PERCENTILE)
+print(
+    f"Expression heatmap: gene TPM color scale capped at "
+    f"{10 ** tpm_vmax - 1:,.0f} TPM ({GENE_TPM_PERCENTILE}th percentile); "
+    f"{np.isnan(log_tpm).sum()} cells without a gene TPM"
+)
+
+panels = [
+    ("asif", "ASIF", shown_values, cmc.batlow, 0, 1),
+    ("gene_tpm", "Gene TPM", log_tpm, cmc.hawaii, 0, tpm_vmax),
+    ("relative_expression", "ASIF transcript\nrelative expression",
+     relative_values.to_numpy(), cmc.buda, 0, 1),
+]
+
+fig = plt.figure(figsize=EXPRESSION_FIG_SIZE)
+gs = fig.add_gridspec(
+    nrows=2,
+    ncols=4,
+    width_ratios=[1, 30, 30, 30],
+    height_ratios=[1, 30],
+    wspace=0.04,
+    hspace=0.02
+)
+
+ax_gene_strip = fig.add_subplot(gs[1, 0])
+for i, (_, title, values, cmap, vmin, vmax) in enumerate(panels):
+    ax_strip = fig.add_subplot(gs[0, i + 1])
+    ax_panel = fig.add_subplot(gs[1, i + 1])
+    ax_panel.imshow(
+        values,
+        aspect="auto",
+        interpolation="nearest",
+        cmap=cmap,
+        vmin=vmin,
+        vmax=vmax
+    )
+    ax_panel.set_xticks(range(n_cols))
+    ax_panel.set_xticklabels(clustered_values.columns, rotation=90)
+    ax_panel.set_yticks([])
+    draw_tissue_strip(ax_strip)
+    ax_strip.set_title(title, fontsize=FONT_SIZE + 2)
+
+heatmap_height_inches = ax_panel.get_position().height * EXPRESSION_FIG_SIZE[1]
+draw_gene_strip(ax_gene_strip, heatmap_height_inches, verbose=False)
+
+# Every gene row gets at least one pixel
+png_dpi = max(HEATMAP_DPI, int(np.ceil(n_rows / heatmap_height_inches)))
+for extension in ["png", "pdf"]:
+    fig.savefig(
+        os.path.join(
+            output_dir,
+            f"PPI_ASIF_all_genes_kmeans_heatmap_expression.{extension}"
+        ),
+        dpi=png_dpi,
+        bbox_inches="tight"
+    )
+plt.close(fig)
+
+# Colorbars, saved on their own (horizontal, like the ASIF one above)
+for name, _, _, cmap, vmin, vmax in panels:
+    fig, ax_cbar = plt.subplots(figsize=(4, 0.4))
+    colorbar = fig.colorbar(
+        ScalarMappable(norm=Normalize(vmin=vmin, vmax=vmax), cmap=cmap),
+        cax=ax_cbar,
+        orientation="horizontal",
+        extend="max" if name == "gene_tpm" else "neither"
+    )
+    if name == "gene_tpm":
+        positions, tick_labels = expression_data.tpm_ticks(vmax)
+        colorbar.set_ticks(positions)
+        colorbar.set_ticklabels(tick_labels)
+    else:
+        colorbar.set_ticks(np.linspace(0, 1, 6))
+    fig.savefig(
+        os.path.join(
+            output_dir,
+            f"PPI_ASIF_all_genes_kmeans_heatmap_expression_colorbar_{name}.png"
+        ),
+        dpi=300,
+        bbox_inches="tight"
+    )
+    plt.close(fig)

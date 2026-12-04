@@ -10,6 +10,8 @@ import cmcrameri.cm as cmc
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import Normalize
 
+import expression_data
+
 # ============================================================
 # Settings
 # ============================================================
@@ -43,12 +45,20 @@ DEGREE_FONT_SIZE = 16
 # Shorter display names for some tissues
 TISSUE_LABELS = {"parathyroid gland": "parathyroid"}
 
+# Expression versions of the heatmaps (<name>_expression.png): ASIF, gene
+# TPM and the relative expression of the transcript the gene's ASIF comes
+# from, side by side. Gene TPM is drawn as log10(TPM + 1) and capped at
+# this percentile of the figure's values
+GENE_TPM_PERCENTILE = 99
+PANEL_TITLES = True
+
 
 # ============================================================
 # File paths
 # ============================================================
 
 ppi_file = "results_segment_ppi/expressed_coding_isoforms_with_relative_tpm_threshold_1_ASIF.tsv"
+# Gene TPM comes from the run's expression input and HPA (expression_data.py)
 degree_file = "node_degree_df.tsv"
 # HuRI node degrees, one row per UniProt accession with its Ensembl gene
 huri_degree_file = "HuRI_UniProt_node_degrees.tsv"
@@ -536,5 +546,155 @@ plot_asif_heatmap(
     ),
     output_file="PPI_ASIF_representative_heatmap.png"
 )
+
+
+# ============================================================
+# 17. Gene expression and the ASIF transcript's relative expression
+# ============================================================
+
+tissues = [col.replace("_asif", "") for col in asif_columns]
+
+gene_tpm = expression_data.gene_tpm(tissues)
+asif_transcript, asif_transcript_relative = expression_data.asif_transcripts(
+    ppi_df, tissues
+)
+
+
+def plot_asif_expression_heatmap(heatmap_values, node_degree, output_file):
+    """ASIF, gene TPM and ASIF-transcript relative expression heatmaps.
+
+    Same rows and tissue order as plot_asif_heatmap, with the node-degree
+    bars on the right. Colorbars are saved separately as
+    <output_file>_colorbar_<panel>.png, and the plotted values as
+    <output_file>.tsv (one row per gene and tissue).
+    """
+    genes = heatmap_values.index
+    tpm_values = gene_tpm.reindex(genes)[heatmap_values.columns]
+    relative_values = asif_transcript_relative.loc[
+        genes, heatmap_values.columns
+    ]
+
+    # Plotted values, long format
+    long = pd.DataFrame({
+        "gene_id": np.repeat(genes, len(heatmap_values.columns)),
+        "tissue": np.tile(heatmap_values.columns, len(genes)),
+        "gene_asif": heatmap_values.values.ravel(),
+        "asif_transcript": asif_transcript.loc[
+            genes, heatmap_values.columns
+        ].values.ravel(),
+        "gene_tpm": tpm_values.values.ravel(),
+        "asif_transcript_relative_expression": relative_values.values.ravel(),
+    })
+    long.insert(1, "gene_name", long["gene_id"].map(gene_names))
+    long.to_csv(
+        os.path.join(output_dir, output_file.replace(".png", ".tsv")),
+        sep="\t",
+        index=False
+    )
+
+    log_tpm = np.log10(tpm_values + 1)
+    tpm_vmax = expression_data.log_tpm_scale(log_tpm.values, GENE_TPM_PERCENTILE)
+
+    labels = gene_labels(genes)
+    tissue_labels = [TISSUE_LABELS.get(t, t) for t in heatmap_values.columns]
+    panels = [
+        ("asif", "ASIF", heatmap_values, cmc.batlow, 0, 1),
+        ("gene_tpm", "Gene TPM", log_tpm, cmc.hawaii, 0, tpm_vmax),
+        ("relative_expression", "ASIF transcript relative expression",
+         relative_values, cmc.buda, 0, 1),
+    ]
+
+    n_genes = len(genes)
+    fig = plt.figure(figsize=(50, max(8, n_genes * 0.25)))
+    gs = fig.add_gridspec(
+        nrows=1,
+        ncols=4,
+        width_ratios=[16, 16, 16, 3],
+        wspace=0.04
+    )
+
+    for i, (_, title, values, cmap, vmin, vmax) in enumerate(panels):
+        ax = fig.add_subplot(gs[i])
+        sns.heatmap(
+            pd.DataFrame(values.values, index=labels, columns=tissue_labels),
+            ax=ax,
+            cmap=cmap,
+            vmin=vmin,
+            vmax=vmax,
+            xticklabels=True,
+            yticklabels=(i == 0),
+            cbar=False
+        )
+        ax.set_xlabel("")
+        ax.set_ylabel("")
+        ax.tick_params(axis="x", rotation=90, labelsize=TISSUE_FONT_SIZE)
+        if PANEL_TITLES:
+            ax.set_title(title, fontsize=TISSUE_FONT_SIZE + 2)
+
+    # Node-degree bars on the right, as in plot_asif_heatmap
+    ax_degree = fig.add_subplot(gs[3])
+    y_positions = np.arange(n_genes) + 0.5
+    ax_degree.barh(y_positions, node_degree.fillna(0).values, height=0.8)
+    ax_degree.set_ylim(n_genes, 0)
+    ax_degree.margins(y=0)
+    ax_degree.set_yticks([])
+    ax_degree.tick_params(axis="x", labelsize=DEGREE_FONT_SIZE)
+    max_degree = node_degree.max()
+    for y, value in zip(y_positions, node_degree.values):
+        ax_degree.text(
+            0 if np.isnan(value) else value + max_degree * 0.015,
+            y,
+            "n/a" if np.isnan(value) else f"{int(value)}",
+            va="center",
+            ha="left",
+            fontsize=DEGREE_FONT_SIZE
+        )
+    ax_degree.set_xlim(0, max_degree * 1.35)
+
+    plt.savefig(
+        os.path.join(output_dir, output_file),
+        dpi=300,
+        bbox_inches="tight"
+    )
+    plt.close(fig)
+
+    # Colorbars, saved on their own
+    for name, _, _, cmap, vmin, vmax in panels:
+        fig, ax_cbar = plt.subplots(figsize=(0.4, 4))
+        colorbar = fig.colorbar(
+            ScalarMappable(norm=Normalize(vmin=vmin, vmax=vmax), cmap=cmap),
+            cax=ax_cbar,
+            extend="max" if name == "gene_tpm" else "neither"
+        )
+        if name == "gene_tpm":
+            # Ticks at round TPM values on the log10(TPM + 1) scale
+            positions, tick_labels = expression_data.tpm_ticks(vmax)
+            colorbar.set_ticks(positions)
+            colorbar.set_ticklabels(tick_labels)
+        fig.savefig(
+            os.path.join(
+                output_dir,
+                output_file.replace(".png", f"_colorbar_{name}.png")
+            ),
+            dpi=300,
+            bbox_inches="tight"
+        )
+        plt.close(fig)
+
+
+expression_figures = [
+    (heatmap_values, node_degree,
+     f"PPI_ASIF_node_degree_{NODE_DEGREE_CUTOFF}_heatmap_expression.png"),
+    (huri_values, huri_top_degree.astype(float),
+     f"PPI_ASIF_HuRI_top_{HURI_TOP_GENES}_node_degree_heatmap_expression.png"),
+    (top_values, top_degree,
+     f"PPI_ASIF_top_{TOP_ASIF_GENES}_mean_heatmap_expression.png"),
+    (all_gene_asif.loc[representative_genes],
+     pd.Series(representative_genes.map(gene_degree_all),
+               index=representative_genes),
+     "PPI_ASIF_representative_heatmap_expression.png"),
+]
+for values, degree, output_file in expression_figures:
+    plot_asif_expression_heatmap(values, degree, output_file)
 
 #plt.show()
