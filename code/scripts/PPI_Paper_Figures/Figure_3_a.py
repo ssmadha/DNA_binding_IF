@@ -50,7 +50,7 @@ MAX_PDF_INCHES = 200
 MAX_PNG_PIXELS = 65000
 
 # Genes plotted on their own as single heatmap rows (by gene name)
-SINGLE_GENES = ["TMED5", "F9", "GORASP1", "CNBD2", "PSPN"]
+SINGLE_GENES = ["TMED5", "F9", "GORASP1", "CNBD2", "PSPN", "CAPZB", "GRWD1"]
 
 # Expression version of the all-genes heatmap
 # (PPI_ASIF_all_genes_kmeans_heatmap_expression): ASIF, gene TPM and the
